@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Токен за токеном</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --ink: #1d2430;
+    --muted: #5d6878;
+    --line: #d9dee6;
+    --panel: #f5f7fa;
+    --prompt: #dbe8ff;
+    --prompt-ink: #1f4fa3;
+    --gen: #ffe7c2;
+    --gen-ink: #8a4b00;
+    --accent: #e8710a;
+    --model: #2b3445;
+    --read: #ffd54a;
+    --bar: #b9c6d8;
+    --bar-win: #e8710a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+
+  .stage {
+    display: grid; grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 1fr);
+    gap: 12px; align-items: stretch;
+  }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+
+  .tokens { display: flex; flex-wrap: wrap; gap: 4px; min-height: 32px; align-content: flex-start; }
+  .tok {
+    display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 15px; white-space: pre;
+    background: var(--prompt); color: var(--prompt-ink); border: 1px solid transparent;
+    transition: background .15s, transform .15s, box-shadow .15s;
+  }
+  .tok.gen { background: var(--gen); color: var(--gen-ink); }
+  .tok.eos { background: #e9e3f7; color: #4b3a8a; font-style: italic; }
+  .tok.reading { background: var(--read); color: var(--ink); transform: translateY(-2px); box-shadow: 0 2px 0 rgba(0,0,0,.15); }
+  .tok.ghost { visibility: hidden; }
+
+  .model {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    min-width: 120px; padding: 10px; border-radius: 12px; background: var(--model); color: #fff; text-align: center;
+    position: relative;
+  }
+  .model .name { font-weight: 700; letter-spacing: .03em; }
+  .model .what { font-size: 12px; opacity: .85; min-height: 2.6em; }
+  .model.busy { box-shadow: 0 0 0 3px var(--read); }
+  .arrow { position: absolute; top: 50%; color: var(--muted); font-size: 20px; transform: translateY(-50%); }
+  .arrow.in { left: -18px; }
+  .arrow.out { right: -18px; }
+
+  .probs { display: flex; flex-direction: column; gap: 5px; }
+  .prob { display: grid; grid-template-columns: 7.5em 1fr 3em; align-items: center; gap: 6px; font-size: 14px; }
+  .prob .label { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .prob .track { display: block; height: 14px; background: #e7ebf1; border-radius: 4px; overflow: hidden; }
+  .prob .fill { display: block; height: 100%; width: 0; background: var(--bar); border-radius: 4px; transition: width .45s ease-out; }
+  .prob .pct { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .prob.win .fill { background: var(--bar-win); }
+  .prob.win .label { font-weight: 700; color: var(--accent); }
+  .probs-empty { color: var(--muted); font-size: 13px; }
+
+  .status { margin: 14px 0 10px; padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 2.2em; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  button {
+    font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 2px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  .legend .tok { font-size: 12px; padding: 0 6px; }
+
+  .history-wrap { overflow-x: auto; }
+  table.history { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .history th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .history td { padding: 4px 6px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+  .history td.n, .history td.cnt { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .history .tokens { gap: 2px; min-height: 0; }
+  .history .tok { font-size: 12px; padding: 0 4px; border-radius: 4px; }
+  .history .out .tok { outline: 2px solid var(--accent); }
+  .total { margin-top: 8px; font-size: 14px; }
+  .total b { font-variant-numeric: tabular-nums; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 12px; }
+
+  .flyer { position: fixed; z-index: 10; pointer-events: none; margin: 0; }
+
+  @media (max-width: 640px) {
+    .stage { grid-template-columns: 1fr; }
+    .model { flex-direction: row; gap: 10px; min-height: 0; }
+    .model .what { min-height: 0; }
+    .arrow.in { left: 50%; top: -17px; transform: translateX(-50%) rotate(90deg); }
+    .arrow.out { right: auto; left: 50%; top: auto; bottom: -17px; transform: translateX(-50%) rotate(90deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tok, .prob .fill { transition: none; }
+  }
+</style>
+</head>
+<body>
+<h1>Как модель пишет текст: токен за токеном</h1>
+<p class="sub">Модель не пишет ответ целиком. За один шаг она выдаёт ровно один токен — кусочек текста, — а потом начинает заново, получив на вход <b>весь</b> текст, включая то, что сама только что написала.</p>
+
+<div class="legend">
+  <span><span class="tok">исходный текст</span> — то, что дали модели</span>
+  <span><span class="tok gen">сгенерировано</span> — то, что модель дописала сама</span>
+  <span><span class="tok reading">чтение</span> — модель читает токен на этом шаге</span>
+</div>
+
+<div class="stage">
+  <section class="panel" aria-labelledby="h-in">
+    <h2 id="h-in">Вход модели на этом шаге</h2>
+    <div class="tokens" id="input"></div>
+  </section>
+  <div class="model" id="model" aria-live="polite">
+    <span class="arrow in" aria-hidden="true">➜</span>
+    <span class="name">МОДЕЛЬ</span>
+    <span class="what" id="model-what">ждёт текст</span>
+    <span class="arrow out" aria-hidden="true">➜</span>
+  </div>
+  <section class="panel" aria-labelledby="h-out">
+    <h2 id="h-out">Какой токен следующий?</h2>
+    <div class="probs" id="probs"><span class="probs-empty">Нажмите «Следующий токен»</span></div>
+  </section>
+</div>
+
+<div class="status" id="status" aria-live="polite">Это исходный текст. Модель должна его продолжить.</div>
+
+<div class="controls">
+  <button class="primary" id="btn-step">Следующий токен ▶</button>
+  <button id="btn-auto">Автоматически ⏵⏵</button>
+  <button id="btn-reset">Сначала ↺</button>
+</div>
+
+<section aria-labelledby="h-hist">
+  <h2 id="h-hist" style="font-size:15px;margin:0 0 6px">Что отправлялось в модель на каждом шаге</h2>
+  <div class="history-wrap">
+    <table class="history">
+      <thead><tr><th>Шаг</th><th>Вход модели</th><th>Выход</th><th>Прочитано токенов</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </div>
+  <div class="total" id="total"></div>
+</section>
+
+<p class="note">Вероятности придуманы для иллюстрации. Настоящая модель на каждом шаге выдаёт вероятность для каждого токена своего словаря — а их обычно десятки и сотни тысяч. Разбиение на токены тоже упрощено.</p>
+
+<script>
+(() => {
+  const PROMPT = ["Жили", "-", "были", " дед", " да"];
+  const EOS = "⟨конец⟩";
+  // Each step: top candidates with made-up probabilities; the first one is picked.
+  const STEPS = [
+    [[" баба", .62], [" бабка", .21], [" внук", .06], [" кот", .04], [" медведь", .03]],
+    [[".", .48], [",", .31], [" и", .10], [" жили", .05], ["!", .02]],
+    [[" Была", .41], [" Жили", .20], [" И", .12], [" Однажды", .10], [" У", .07]],
+    [[" у", .83], [" им", .05], [" в", .04], [" она", .02], [" при", .01]],
+    [[" них", .77], [" деда", .12], [" бабы", .05], [" стариков", .03]],
+    [[" кур", .52], [" коза", .14], [" корова", .10], [" собака", .08], [" внучка", .07]],
+    [["очка", .94], ["ица", .03], ["ы", .01]],
+    [[" Ряба", .71], [".", .15], [",", .06], [" ряба", .04]],
+    [[".", .88], [",", .07], ["!", .03]],
+    [[EOS, .55], [" Вот", .12], [" Снесла", .10], [" Однажды", .09], [" Как", .05]],
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const inputEl = $("input"), probsEl = $("probs"), statusEl = $("status"), historyEl = $("history");
+  const modelEl = $("model"), modelWhat = $("model-what"), totalEl = $("total");
+  const btnStep = $("btn-step"), btnAuto = $("btn-auto"), btnReset = $("btn-reset");
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  let generated = [];   // tokens produced so far
+  let totalRead = 0;    // sum of input lengths over all steps
+  let busy = false, auto = false, runId = 0;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, reduceMotion ? 0 : ms));
+  const pct = (p) => Math.round(p * 100) + "%";
+  const finished = () => generated.length > 0 && generated[generated.length - 1] === EOS;
+
+  function chip(text, kind) {
+    const s = document.createElement("span");
+    s.className = "tok" + (kind ? " " + kind : "");
+    s.textContent = text;
+    return s;
+  }
+  const kindOf = (t, isGen) => (t === EOS ? "eos" : isGen ? "gen" : "");
+
+  function renderInput() {
+    inputEl.replaceChildren(
+      ...PROMPT.map((t) => chip(t)),
+      ...generated.map((t) => chip(t, kindOf(t, true)))
+    );
+  }
+
+  function renderProbs(cands, winIdx) {
+    probsEl.replaceChildren(...cands.map(([t, p], i) => {
+      const row = document.createElement("div");
+      row.className = "prob" + (i === winIdx ? " win" : "");
+      const label = document.createElement("span"); label.className = "label"; label.textContent = t;
+      const track = document.createElement("span"); track.className = "track";
+      const fill = document.createElement("span"); fill.className = "fill"; fill.dataset.w = p * 100;
+      track.append(fill);
+      const v = document.createElement("span"); v.className = "pct"; v.textContent = pct(p);
+      row.append(label, track, v);
+      return row;
+    }));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      probsEl.querySelectorAll(".fill").forEach((f) => (f.style.width = f.dataset.w + "%"));
+    }));
+  }
+
+  function addHistoryRow(step, inputTokens, out) {
+    const tr = document.createElement("tr");
+    const n = document.createElement("td"); n.className = "n"; n.textContent = step;
+    const inp = document.createElement("td");
+    const wrap = document.createElement("div"); wrap.className = "tokens";
+    inputTokens.forEach((t, i) => wrap.append(chip(t, kindOf(t, i >= PROMPT.length))));
+    inp.append(wrap);
+    const o = document.createElement("td"); o.className = "out";
+    o.append(chip(out, kindOf(out, true)));
+    const c = document.createElement("td"); c.className = "cnt"; c.textContent = inputTokens.length;
+    tr.append(n, inp, o, c);
+    historyEl.append(tr);
+  }
+
+  function renderTotal() {
+    const steps = generated.length;
+    totalEl.innerHTML = steps === 0 ? "" :
+      `Сгенерировано токенов: <b>${steps}</b>. Всего модель прочитала токенов: <b>${totalRead}</b>. ` +
+      `Заметьте: второе число растёт быстрее первого — к этому мы ещё вернёмся.`;
+  }
+
+  function updateButtons() {
+    const done = finished();
+    btnStep.disabled = busy || done;
+    btnAuto.disabled = done && !auto;
+    btnAuto.textContent = auto ? "Пауза ⏸" : "Автоматически ⏵⏵";
+  }
+
+  async function flyToken(fromEl, toEl) {
+    if (reduceMotion || !fromEl || !toEl) return;
+    const a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect();
+    const f = toEl.cloneNode(true);
+    f.classList.remove("ghost"); f.classList.add("flyer");
+    f.style.left = a.left + "px"; f.style.top = a.top + "px";
+    document.body.append(f);
+    const anim = f.animate(
+      [{ transform: "translate(0,0) scale(1.15)" }, { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(1)` }],
+      { duration: 650, easing: "cubic-bezier(.4,.0,.2,1)" }
+    );
+    await anim.finished.catch(() => {});
+    f.remove();
+  }
+
+  async function step() {
+    if (busy || finished()) return;
+    busy = true; updateButtons();
+    const my = runId;
+    const stepNo = generated.length + 1;
+    const inputTokens = [...PROMPT, ...generated];
+    const cands = STEPS[generated.length];
+
+    // 1. The model reads the WHOLE input again.
+    renderInput();
+    probsEl.replaceChildren(Object.assign(document.createElement("span"), { className: "probs-empty", textContent: "…" }));
+    modelEl.classList.add("busy");
+    modelWhat.textContent = `читает ${inputTokens.length} токенов`;
+    statusEl.innerHTML = `<b>Шаг ${stepNo}.</b> Модель заново читает весь текст: ${PROMPT.length} исходных токенов` +
+      (generated.length ? ` и ${generated.length} уже сгенерированных` : "") + ` — всего ${inputTokens.length}.`;
+    const chips = [...inputEl.children];
+    const per = Math.max(60, Math.min(160, 1400 / chips.length));
+    for (const c of chips) {
+      c.classList.add("reading");
+      await sleep(per);
+      if (my !== runId) return;
+    }
+    await sleep(250);
+    chips.forEach((c) => c.classList.remove("reading"));
+
+    // 2. It outputs a probability for each candidate next token.
+    modelWhat.textContent = "считает вероятности";
+    await sleep(350);
+    if (my !== runId) return;
+    renderProbs(cands, 0);
+    modelEl.classList.remove("busy");
+    modelWhat.textContent = "выдала вероятности";
+    await sleep(700);
+    if (my !== runId) return;
+
+    // 3. The chosen token is appended to the input for the next step.
+    const tok = cands[0][0];
+    const ghost = chip(tok, kindOf(tok, true) + " ghost");
+    inputEl.append(ghost);
+    statusEl.innerHTML = tok === EOS
+      ? `<b>Шаг ${stepNo}.</b> Модель выбрала специальный токен «конец текста» — на этом генерация остановилась.`
+      : `<b>Шаг ${stepNo}.</b> Выбран токен «${tok.trim() || tok}». Он дописывается в конец текста — и весь текст целиком пойдёт на вход следующего шага.`;
+    await flyToken(probsEl.querySelector(".prob.win .label"), ghost);
+    if (my !== runId) return;
+    ghost.classList.remove("ghost");
+
+    generated.push(tok);
+    totalRead += inputTokens.length;
+    addHistoryRow(stepNo, inputTokens, tok);
+    renderTotal();
+    modelWhat.textContent = finished() ? "закончила" : "ждёт текст";
+    busy = false;
+    if (finished()) auto = false;
+    updateButtons();
+  }
+
+  async function runAuto() {
+    const my = runId;
+    while (auto && !finished() && my === runId) {
+      await step();
+      if (my !== runId) return;
+      await sleep(500);
+    }
+    auto = false; updateButtons();
+  }
+
+  function reset() {
+    runId++; auto = false; busy = false;
+    generated = []; totalRead = 0;
+    document.querySelectorAll(".flyer").forEach((f) => f.remove());
+    renderInput();
+    probsEl.replaceChildren(Object.assign(document.createElement("span"), { className: "probs-empty", textContent: "Нажмите «Следующий токен»" }));
+    historyEl.replaceChildren();
+    modelEl.classList.remove("busy");
+    modelWhat.textContent = "ждёт текст";
+    statusEl.textContent = "Это исходный текст. Модель должна его продолжить.";
+    renderTotal();
+    updateButtons();
+  }
+
+  btnStep.addEventListener("click", () => step());
+  btnAuto.addEventListener("click", () => {
+    auto = !auto; updateButtons();
+    if (auto) runAuto();
+  });
+  btnReset.addEventListener("click", reset);
+  reset();
+})();
+</script>
+</body>
+</html>
