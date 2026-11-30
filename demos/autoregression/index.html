@@ -49,7 +49,7 @@
 
   .model {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-    min-width: 120px; padding: 10px; border-radius: 12px; background: var(--model); color: #fff; text-align: center;
+    width: 10em; padding: 10px; border-radius: 12px; background: var(--model); color: #fff; text-align: center;
     position: relative;
   }
   .model .name { font-weight: 700; letter-spacing: .03em; }
@@ -70,7 +70,11 @@
   .probs-empty { color: var(--muted); font-size: 13px; }
 
   .status { margin: 14px 0 10px; padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 2.2em; }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  .speed { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; margin-left: auto; }
+  .speed input { width: 120px; accent-color: var(--accent); }
+  .speed output { min-width: 3.2em; font-variant-numeric: tabular-nums; color: var(--ink); }
+  @media (max-width: 640px) { .speed { margin-left: 0; } }
   button {
     font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink);
   }
@@ -97,7 +101,7 @@
 
   @media (max-width: 640px) {
     .stage { grid-template-columns: 1fr; }
-    .model { flex-direction: row; gap: 10px; min-height: 0; }
+    .model { flex-direction: row; gap: 10px; min-height: 0; width: auto; }
     .model .what { min-height: 0; }
     .arrow.in { left: 50%; top: -17px; transform: translateX(-50%) rotate(90deg); }
     .arrow.out { right: auto; left: 50%; top: auto; bottom: -17px; transform: translateX(-50%) rotate(90deg); }
@@ -140,6 +144,10 @@
   <button class="primary" id="btn-step">Следующий токен ▶</button>
   <button id="btn-auto">Автоматически ⏵⏵</button>
   <button id="btn-reset">Сначала ↺</button>
+  <label class="speed">Скорость
+    <input type="range" id="speed" min="0" max="5" step="1" value="3" aria-describedby="speed-val">
+    <output id="speed-val">×1</output>
+  </label>
 </div>
 
 <section aria-labelledby="h-hist">
@@ -177,13 +185,16 @@
   const inputEl = $("input"), probsEl = $("probs"), statusEl = $("status"), historyEl = $("history");
   const modelEl = $("model"), modelWhat = $("model-what"), totalEl = $("total");
   const btnStep = $("btn-step"), btnAuto = $("btn-auto"), btnReset = $("btn-reset");
+  const speedEl = $("speed"), speedVal = $("speed-val");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2];
+  let speed = 1;
 
   let generated = [];   // tokens produced so far
   let totalRead = 0;    // sum of input lengths over all steps
   let busy = false, auto = false, runId = 0;
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, reduceMotion ? 0 : ms));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, reduceMotion ? 0 : ms / speed));
   const pct = (p) => Math.round(p * 100) + "%";
   const finished = () => generated.length > 0 && generated[generated.length - 1] === EOS;
 
@@ -194,6 +205,14 @@
     return s;
   }
   const kindOf = (t, isGen) => (t === EOS ? "eos" : isGen ? "gen" : "");
+
+  const INTRO_MSG = "Это исходный текст. Модель должна его продолжить.";
+  const readingMsg = (stepNo, nGen) =>
+    `<b>Шаг ${stepNo}.</b> Модель заново читает весь текст: ${PROMPT.length} исходных токенов` +
+    (nGen ? ` и ${nGen} уже сгенерированных` : "") + ` — всего ${PROMPT.length + nGen}.`;
+  const pickedMsg = (stepNo, tok) => tok === EOS
+    ? `<b>Шаг ${stepNo}.</b> Модель выбрала специальный токен «конец текста» — на этом генерация остановилась.`
+    : `<b>Шаг ${stepNo}.</b> Выбран токен «${tok.trim() || tok}». Он дописывается в конец текста — и весь текст целиком пойдёт на вход следующего шага.`;
 
   function renderInput() {
     inputEl.replaceChildren(
@@ -209,6 +228,7 @@
       const label = document.createElement("span"); label.className = "label"; label.textContent = t;
       const track = document.createElement("span"); track.className = "track";
       const fill = document.createElement("span"); fill.className = "fill"; fill.dataset.w = p * 100;
+      fill.style.transitionDuration = 450 / speed + "ms";
       track.append(fill);
       const v = document.createElement("span"); v.className = "pct"; v.textContent = pct(p);
       row.append(label, track, v);
@@ -256,7 +276,7 @@
     document.body.append(f);
     const anim = f.animate(
       [{ transform: "translate(0,0) scale(1.15)" }, { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(1)` }],
-      { duration: 650, easing: "cubic-bezier(.4,.0,.2,1)" }
+      { duration: 650 / speed, easing: "cubic-bezier(.4,.0,.2,1)" }
     );
     await anim.finished.catch(() => {});
     f.remove();
@@ -275,8 +295,7 @@
     probsEl.replaceChildren(Object.assign(document.createElement("span"), { className: "probs-empty", textContent: "…" }));
     modelEl.classList.add("busy");
     modelWhat.textContent = `читает ${inputTokens.length} токенов`;
-    statusEl.innerHTML = `<b>Шаг ${stepNo}.</b> Модель заново читает весь текст: ${PROMPT.length} исходных токенов` +
-      (generated.length ? ` и ${generated.length} уже сгенерированных` : "") + ` — всего ${inputTokens.length}.`;
+    statusEl.innerHTML = readingMsg(stepNo, generated.length);
     const chips = [...inputEl.children];
     const per = Math.max(60, Math.min(160, 1400 / chips.length));
     for (const c of chips) {
@@ -301,9 +320,7 @@
     const tok = cands[0][0];
     const ghost = chip(tok, kindOf(tok, true) + " ghost");
     inputEl.append(ghost);
-    statusEl.innerHTML = tok === EOS
-      ? `<b>Шаг ${stepNo}.</b> Модель выбрала специальный токен «конец текста» — на этом генерация остановилась.`
-      : `<b>Шаг ${stepNo}.</b> Выбран токен «${tok.trim() || tok}». Он дописывается в конец текста — и весь текст целиком пойдёт на вход следующего шага.`;
+    statusEl.innerHTML = pickedMsg(stepNo, tok);
     await flyToken(probsEl.querySelector(".prob.win .label"), ghost);
     if (my !== runId) return;
     ghost.classList.remove("ghost");
@@ -337,7 +354,7 @@
     historyEl.replaceChildren();
     modelEl.classList.remove("busy");
     modelWhat.textContent = "ждёт текст";
-    statusEl.textContent = "Это исходный текст. Модель должна его продолжить.";
+    statusEl.textContent = INTRO_MSG;
     renderTotal();
     updateButtons();
   }
@@ -348,7 +365,42 @@
     if (auto) runAuto();
   });
   btnReset.addEventListener("click", reset);
+
+  function setSpeed() {
+    speed = SPEEDS[+speedEl.value];
+    speedVal.textContent = "×" + String(speed).replace(".", ",");
+  }
+  speedEl.addEventListener("input", setSpeed);
+  setSpeed();
+
+  // Pin every block to the height of its tallest state, so nothing below it
+  // jumps while the demo runs (the page sits in a fixed-height iframe).
+  function reserveLayout() {
+    const pin = (el, states) => {
+      const saved = [...el.childNodes];
+      el.style.minHeight = "";
+      let h = 0;
+      for (const render of states) { render(); h = Math.max(h, el.getBoundingClientRect().height); }
+      el.replaceChildren(...saved);
+      el.style.minHeight = Math.ceil(h) + "px";
+    };
+    const allGen = STEPS.map((c) => c[0][0]);
+    pin(inputEl, [() => inputEl.replaceChildren(...PROMPT.map((t) => chip(t)), ...allGen.map((t) => chip(t, kindOf(t, true))))]);
+    pin(probsEl, STEPS.map((c) => () => renderProbs(c, 0)));
+    const msgs = [INTRO_MSG, ...STEPS.flatMap((c, i) => [readingMsg(i + 1, i), pickedMsg(i + 1, c[0][0])])];
+    pin(statusEl, msgs.map((m) => () => (statusEl.innerHTML = m)));
+    btnAuto.style.minWidth = "";
+    const label = btnAuto.textContent;
+    let w = 0;
+    for (const t of ["Автоматически ⏵⏵", "Пауза ⏸"]) { btnAuto.textContent = t; w = Math.max(w, btnAuto.offsetWidth); }
+    btnAuto.textContent = label;
+    btnAuto.style.minWidth = w + "px";
+  }
+  let resizeTimer;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(reserveLayout, 150); });
+
   reset();
+  reserveLayout();
 })();
 </script>
 </body>
