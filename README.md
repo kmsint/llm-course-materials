@@ -1,6 +1,6 @@
-# Материалы курса «LLM без магии»
+# llm-course-materials
 
-Публичные материалы к курсу на Stepik:
+Public materials for the Stepik course «LLM без магии»:
 
-- `notebooks/` — Colab-ноутбуки. Открываются по ссылке `https://colab.research.google.com/github/kmsint/llm-course-materials/blob/main/notebooks/<файл>.ipynb`
-- `demos/` — интерактивные JS-демки. Публикуются через GitHub Pages и встраиваются в шаги курса через iframe.
+- `notebooks/` — Colab notebooks, opened via `https://colab.research.google.com/github/kmsint/llm-course-materials/blob/main/notebooks/<file>.ipynb`
+- `demos/` — interactive JS demos, served by GitHub Pages and embedded into course steps with an iframe.
