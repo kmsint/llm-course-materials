@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Градиентный спуск</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --ball:#e4572e; --card:#f5f6f8; --curve:#1d1d1f; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  .row { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; margin-bottom:10px; }
+  label.lr { display:flex; align-items:center; gap:10px; flex:1 1 280px; }
+  label.lr input { flex:1; accent-color:var(--accent); }
+  .lr-val { font-weight:700; min-width:3.4em; font-variant-numeric:tabular-nums; }
+  select, button { font:inherit; padding:7px 12px; border-radius:8px; }
+  button { border:0; background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#e6e8ee; color:var(--fg); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  canvas { width:100%; height:320px; display:block; background:var(--card); border-radius:10px; touch-action:none; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px; margin-top:10px; }
+  .stat { background:var(--card); border-radius:10px; padding:8px 12px; }
+  .stat b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:13px; }
+  .msg { min-height:3em; margin:10px 0 0; color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<div class="row">
+  <label>Функция
+    <select id="fn">
+      <option value="parabola">Парабола (w − 3)²</option>
+      <option value="bumpy">С ямками</option>
+    </select>
+  </label>
+  <label class="lr">Шаг обучения
+    <input id="lr" type="range" min="0" max="22" value="4" aria-label="Шаг обучения">
+    <span class="lr-val" id="lrval"></span>
+  </label>
+</div>
+<div class="row">
+  <button id="step" type="button">Один шаг</button>
+  <button id="run" type="button">Пуск</button>
+  <button id="reset" type="button" class="secondary">Сначала</button>
+</div>
+<canvas id="cv" aria-label="График функции потерь и текущая точка"></canvas>
+<div class="stats">
+  <div class="stat"><b id="sw">—</b><span>параметр w</span></div>
+  <div class="stat"><b id="sf">—</b><span>потери f(w)</span></div>
+  <div class="stat"><b id="sg">—</b><span>наклон f′(w)</span></div>
+  <div class="stat"><b id="sn">0</b><span>сделано шагов</span></div>
+</div>
+<p class="msg" id="msg">Нажмите на график, чтобы поставить шарик в другое место.</p>
+
+<script>
+// Learning rates on the slider; 1.0 is the divergence threshold for the parabola (factor 1 - 2·lr).
+const LRS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1.0, 1.02, 1.05, 1.1];
+document.getElementById("lr").max = LRS.length - 1;
+document.getElementById("lr").value = LRS.indexOf(0.1);
+const FNS = {
+  parabola: { f: w => (w - 3) ** 2, df: w => 2 * (w - 3), x0: -2, x1: 8, y0: -2, y1: 30, start: 7.5 },
+  bumpy: { f: w => 0.25 * (w - 3) ** 2 + 1.5 * Math.sin(3 * w), df: w => 0.5 * (w - 3) + 4.5 * Math.cos(3 * w), x0: -2, x1: 8, y0: -3, y1: 9, start: 7.5 }
+};
+let fn = FNS.parabola, w = fn.start, steps = 0, trail = [], timer = null;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const fmt = x => !isFinite(x) || Math.abs(x) > 1e6 ? "∞" : (Math.abs(x) < 5e-4 ? 0 : x).toFixed(3).replace(".", ",");
+
+function lr() { return LRS[+document.getElementById("lr").value]; }
+function size() {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  return r;
+}
+function draw() {
+  const r = size(), W = r.width, H = r.height, pad = 14;
+  const X = x => pad + (x - fn.x0) / (fn.x1 - fn.x0) * (W - 2 * pad);
+  const Y = y => H - pad - (y - fn.y0) / (fn.y1 - fn.y0) * (H - 2 * pad);
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(pad, Y(0)); ctx.lineTo(W - pad, Y(0)); ctx.stroke();
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--curve"); ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i <= 400; i++) {
+    const x = fn.x0 + (fn.x1 - fn.x0) * i / 400, y = Math.min(fn.y1 + 5, Math.max(fn.y0 - 5, fn.f(x)));
+    i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y));
+  }
+  ctx.stroke();
+  // trail of previous steps
+  ctx.strokeStyle = "rgba(228,87,46,.45)"; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  trail.forEach((p, i) => { const px = X(clampX(p)), py = Y(clampY(fn.f(p))); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.stroke();
+  trail.forEach(p => { ctx.fillStyle = "rgba(228,87,46,.35)"; ctx.beginPath(); ctx.arc(X(clampX(p)), Y(clampY(fn.f(p))), 3, 0, 7); ctx.fill(); });
+  if (isFinite(w)) {
+    // tangent line shows the slope
+    const g = fn.df(w), dx = (fn.x1 - fn.x0) * 0.08;
+    ctx.strokeStyle = "#2f6fde"; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(X(w - dx), Y(fn.f(w) - g * dx)); ctx.lineTo(X(w + dx), Y(fn.f(w) + g * dx)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#e4572e"; ctx.beginPath(); ctx.arc(X(clampX(w)), Y(clampY(fn.f(w))), 8, 0, 7); ctx.fill();
+  }
+}
+function clampX(x) { return Math.min(fn.x1, Math.max(fn.x0, x)); }
+function clampY(y) { return Math.min(fn.y1, Math.max(fn.y0, y)); }
+function show() {
+  document.getElementById("lrval").textContent = String(lr()).replace(".", ",");
+  document.getElementById("sw").textContent = fmt(w);
+  document.getElementById("sf").textContent = fmt(fn.f(w));
+  document.getElementById("sg").textContent = fmt(fn.df(w));
+  document.getElementById("sn").textContent = steps;
+  draw();
+}
+function message() {
+  const m = document.getElementById("msg");
+  if (!isFinite(w) || Math.abs(w) > 1e3 || w < fn.x0 - 5 || w > fn.x1 + 5) m.textContent = "Шаг слишком большой: шарик перепрыгивает минимум всё дальше и улетает. Это расхождение.";
+  else if (Math.abs(fn.df(w)) < 1e-3) m.textContent = "Наклон почти нулевой: шарик в яме. Дальше идти некуда — спуск закончен.";
+  else m.textContent = "w ← w − шаг · наклон. Наклон положительный — идём влево, отрицательный — вправо.";
+}
+function doStep() {
+  if (!isFinite(w) || Math.abs(w) > 1e6) return stop();
+  trail.push(w); if (trail.length > 60) trail.shift();
+  w = w - lr() * fn.df(w); steps++;
+  message(); show();
+  if (Math.abs(fn.df(w)) < 1e-4 || !isFinite(w) || Math.abs(w) > 1e6) stop();
+}
+function stop() { clearInterval(timer); timer = null; document.getElementById("run").textContent = "Пуск"; }
+function reset(x) { stop(); w = x ?? fn.start; steps = 0; trail = []; document.getElementById("msg").textContent = "Нажмите на график, чтобы поставить шарик в другое место."; show(); }
+
+document.getElementById("step").onclick = doStep;
+document.getElementById("run").onclick = () => {
+  if (timer) return stop();
+  document.getElementById("run").textContent = "Стоп";
+  timer = setInterval(doStep, 350);
+};
+document.getElementById("reset").onclick = () => reset();
+document.getElementById("lr").oninput = show;
+document.getElementById("fn").onchange = e => { fn = FNS[e.target.value]; reset(); };
+cv.addEventListener("pointerdown", e => {
+  const r = cv.getBoundingClientRect(), pad = 14;
+  reset(fn.x0 + (e.clientX - r.left - pad) / (r.width - 2 * pad) * (fn.x1 - fn.x0));
+});
+window.addEventListener("resize", draw);
+show();
+</script>
+</body>
+</html>
