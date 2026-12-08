@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Внимание как мягкий поиск</title>
+<style>
+  :root { --fg:#1f2430; --muted:#667085; --line:#e4e7ec; --q:#111827; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:#fff; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p.lead { margin: 0 0 12px; color: var(--muted); }
+  .layout { display:grid; grid-template-columns: 1fr; gap: 16px; }
+  @media (min-width: 620px) { .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  .plane { align-self: start; border: 1px solid var(--line); border-radius: 10px; touch-action: none; user-select: none; }
+  svg { width: 100%; height: auto; display: block; }
+  .controls label { display:block; font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+  .controls label b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; }
+  .modes { display:flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .modes button { font: inherit; font-size: 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8f9fb; cursor: pointer; }
+  .modes button.on { background: #1f2430; color: #fff; border-color: #1f2430; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  td, th { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; }
+  .bar { height: 12px; background: #2f6fde; border-radius: 3px; }
+  .barcell { width: 40%; }
+  .swatch { display:inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; border: 1px solid rgba(0,0,0,.15); }
+  .result { display:flex; align-items:center; gap: 12px; margin-top: 12px; padding: 10px 12px; background: #f8f9fb; border-radius: 8px; min-height: 64px; }
+  .result .big { width: 44px; height: 44px; border-radius: 8px; border: 1px solid rgba(0,0,0,.15); flex: none; }
+  .hint { font-size: 14px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Внимание как мягкий поиск</h1>
+  <p class="lead">Перетаскивайте чёрную точку — это <b>запрос</b>. Цветные точки — <b>ключи</b>, у каждого есть <b>значение</b> (цвет). Внимание сравнивает запрос с ключами и смешивает значения.</p>
+  <div class="layout">
+    <div class="plane"><svg id="plane" viewBox="-1.6 -1.3 3.2 2.6" aria-label="Плоскость с ключами и запросом"></svg></div>
+    <div>
+      <div class="modes">
+        <button id="soft" class="on">Мягкий поиск (внимание)</button>
+        <button id="hard">Жёсткий поиск (словарь)</button>
+      </div>
+      <div class="controls">
+        <label>Масштаб оценок перед softmax: <b id="sval"></b>
+          <input id="scale" type="range" min="0.2" max="20" step="0.1" value="3">
+        </label>
+      </div>
+      <table>
+        <thead><tr><th>Ключ</th><th>Оценка q·k</th><th>Вес</th><th class="barcell"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="result"><div class="big" id="mix"></div><div id="mixtext"></div></div>
+      <p class="hint">Оценка — скалярное произведение запроса и ключа: чем ближе направления и длиннее векторы, тем она больше. Веса — softmax от оценок, умноженных на масштаб. Сдвиньте масштаб вправо — внимание «заостряется» и становится почти жёстким поиском.</p>
+    </div>
+  </div>
+</main>
+<script>
+const KEYS = [
+  { name: 'кот', k: [0.9, 0.3], v: [230, 80, 60] },
+  { name: 'собака', k: [0.6, 0.8], v: [240, 170, 40] },
+  { name: 'машина', k: [-0.8, 0.5], v: [60, 150, 80] },
+  { name: 'поезд', k: [-0.7, -0.6], v: [50, 110, 220] },
+  { name: 'роза', k: [0.4, -0.9], v: [170, 80, 200] },
+];
+let q = [0.8, 0.6];
+let mode = 'soft';
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 2) => x.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+const rgb = c => `rgb(${c.map(Math.round).join(',')})`;
+
+function weights(scores, scale) {
+  if (mode === 'hard') {
+    const best = scores.indexOf(Math.max(...scores));
+    return scores.map((_, i) => (i === best ? 1 : 0));
+  }
+  const z = scores.map(s => s * scale);
+  const m = Math.max(...z);
+  const e = z.map(x => Math.exp(x - m));
+  const sum = e.reduce((a, b) => a + b, 0);
+  return e.map(x => x / sum);
+}
+
+function draw() {
+  const scale = parseFloat($('scale').value);
+  $('sval').textContent = fmt(scale, 1);
+  $('scale').disabled = mode === 'hard';
+  const scores = KEYS.map(K => K.k[0] * q[0] + K.k[1] * q[1]);
+  const w = weights(scores, scale);
+  const mix = [0, 1, 2].map(c => KEYS.reduce((acc, K, i) => acc + w[i] * K.v[c], 0));
+
+  const p = [];
+  p.push('<g stroke="#eef0f3" stroke-width="0.008">');
+  for (let t = -1; t <= 1.001; t += 0.5) {
+    p.push(`<line x1="-1.2" x2="1.2" y1="${t}" y2="${t}"/><line y1="-1.2" y2="1.2" x1="${t}" x2="${t}"/>`);
+  }
+  p.push('</g><line x1="-1.2" x2="1.2" y1="0" y2="0" stroke="#98a2b3" stroke-width="0.01"/><line y1="-1.2" y2="1.2" x1="0" x2="0" stroke="#98a2b3" stroke-width="0.01"/>');
+  KEYS.forEach((K, i) => {
+    const x = K.k[0], y = -K.k[1];
+    p.push(`<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="${rgb(K.v)}" stroke-width="${0.01 + 0.05 * w[i]}" opacity="0.8"/>`);
+    p.push(`<circle cx="${x}" cy="${y}" r="${0.05 + 0.06 * w[i]}" fill="${rgb(K.v)}"/>`);
+    const tx = x + (x >= 0 ? 0.08 : -0.08);
+    p.push(`<text x="${tx}" y="${y + 0.03}" font-size="0.11" text-anchor="${x >= 0 ? 'start' : 'end'}" fill="#1f2430">${K.name}</text>`);
+  });
+  p.push(`<line x1="0" y1="0" x2="${q[0]}" y2="${-q[1]}" stroke="var(--q)" stroke-width="0.02" stroke-dasharray="0.05 0.03"/>`);
+  p.push(`<circle id="qdot" cx="${q[0]}" cy="${-q[1]}" r="0.07" fill="var(--q)" style="cursor:grab"/>`);
+  p.push(`<text x="${q[0]}" y="${-q[1] + 0.2}" font-size="0.11" text-anchor="middle" font-weight="600">запрос</text>`);
+  $('plane').innerHTML = p.join('');
+
+  $('rows').innerHTML = KEYS.map((K, i) =>
+    `<tr><td><span class="swatch" style="background:${rgb(K.v)}"></span>${K.name}</td><td>${fmt(scores[i])}</td><td>${fmt(w[i])}</td><td class="barcell"><div class="bar" style="width:${(w[i] * 100).toFixed(1)}%"></div></td></tr>`
+  ).join('');
+  $('mix').style.background = rgb(mix);
+  const top = w.indexOf(Math.max(...w));
+  $('mixtext').innerHTML = mode === 'hard'
+    ? `Результат — значение одного ключа: <b>${KEYS[top].name}</b>. Остальные не участвуют.`
+    : `Результат — смесь значений с весами. Больше всего в ней от ключа <b>${KEYS[top].name}</b> (${fmt(w[top] * 100, 0)}%).`;
+}
+
+function toPlane(evt) {
+  const svg = $('plane');
+  const pt = svg.createSVGPoint();
+  pt.x = evt.clientX; pt.y = evt.clientY;
+  const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+  const clamp = v => Math.max(-1.15, Math.min(1.15, v));
+  return [clamp(loc.x), clamp(-loc.y)];
+}
+let dragging = false;
+$('plane').addEventListener('pointerdown', e => { dragging = true; $('plane').setPointerCapture(e.pointerId); q = toPlane(e); draw(); });
+$('plane').addEventListener('pointermove', e => { if (dragging) { q = toPlane(e); draw(); } });
+$('plane').addEventListener('pointerup', () => { dragging = false; });
+$('scale').addEventListener('input', draw);
+$('soft').addEventListener('click', () => { mode = 'soft'; $('soft').classList.add('on'); $('hard').classList.remove('on'); draw(); });
+$('hard').addEventListener('click', () => { mode = 'hard'; $('hard').classList.add('on'); $('soft').classList.remove('on'); draw(); });
+draw();
+</script>
+</body>
+</html>
