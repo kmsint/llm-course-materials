@@ -1,3 +1,4 @@
+import os
 import sys
 from nbutil import build, execute, outputs
 
@@ -231,6 +232,6 @@ plot(runs, "Adam, максимальный шаг 1.0, разные распис
 ]
 build(PATH, cells)
 if "--run" in sys.argv:
-    nb = execute(PATH, cwd="/tmp/claude-1000/-home-mike-projects-llm-course/0cfc84a4-dd14-497b-b9b8-ec1834ed569e/scratchpad/s6")
+    nb = execute(PATH, cwd=os.environ.get("NB_RUN_DIR", "."))   # where onegin.txt is cached
     for i, t in outputs(nb):
         print(f"[{i}]", t[:1500])
