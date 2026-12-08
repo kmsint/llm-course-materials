@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Синусоидальные позиционные кодировки</title>
+<style>
+  :root { --fg:#1f2430; --muted:#667085; --line:#e4e7ec; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:#fff; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 16px 0 6px; }
+  p { margin: 0 0 10px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  label { display:block; font-size: 14px; color: var(--muted); margin: 8px 0; }
+  label b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; }
+  canvas { width: 100%; display: block; border-radius: 6px; image-rendering: pixelated; }
+  svg { width: 100%; height: 180px; display: block; }
+  .axis { font-size: 11px; fill: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Синусоидальные позиционные кодировки</h1>
+  <p class="muted">Каждой позиции соответствует вектор из d = 64 чисел. Первые числа вектора колеблются быстро, последние — медленно, как стрелки часов: секундная, минутная, часовая.</p>
+
+  <h2>Все позиции сразу</h2>
+  <p class="muted">Строка — позиция в тексте (0–99, сверху вниз), столбец — номер числа в векторе (0–63). Красное — +1, синее — −1. Выделенная строка — выбранная позиция.</p>
+  <canvas id="heat" width="64" height="100" style="height: 260px"></canvas>
+
+  <label>Позиция: <b id="pval"></b>
+    <input id="pos" type="range" min="0" max="99" step="1" value="20">
+  </label>
+
+  <h2>Насколько позиция похожа на другие</h2>
+  <p class="muted">Скалярное произведение вектора выбранной позиции с векторами всех позиций. Пик — сама позиция; соседи похожи сильнее, чем далёкие позиции.</p>
+  <svg id="sim" aria-label="Сходство позиций"></svg>
+</main>
+<script>
+const D = 64, N = 100;
+// PE(pos, 2i) = sin(pos / 10000^(2i/D)), PE(pos, 2i+1) = cos(pos / 10000^(2i/D)) — Vaswani et al. 2017, section 3.5
+function pe(pos) {
+  const v = new Float64Array(D);
+  for (let i = 0; i < D / 2; i++) {
+    const angle = pos / Math.pow(10000, (2 * i) / D);
+    v[2 * i] = Math.sin(angle);
+    v[2 * i + 1] = Math.cos(angle);
+  }
+  return v;
+}
+const PE = Array.from({ length: N }, (_, p) => pe(p));
+const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+
+function color(x) {
+  // -1 -> blue, 0 -> white, +1 -> red
+  const t = Math.max(-1, Math.min(1, x));
+  if (t >= 0) return [255, Math.round(255 * (1 - t * 0.75)), Math.round(255 * (1 - t * 0.8))];
+  return [Math.round(255 * (1 + t * 0.8)), Math.round(255 * (1 + t * 0.6)), 255];
+}
+
+function drawHeat(sel) {
+  const c = document.getElementById('heat').getContext('2d');
+  const img = c.createImageData(D, N);
+  for (let p = 0; p < N; p++) for (let j = 0; j < D; j++) {
+    const [r, g, b] = color(PE[p][j]);
+    const k = (p * D + j) * 4;
+    const dim = p === sel ? 1 : 0.85;
+    img.data[k] = r * dim; img.data[k + 1] = g * dim; img.data[k + 2] = b * dim; img.data[k + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+  c.strokeStyle = '#111827';
+  c.lineWidth = 0.6;
+  c.strokeRect(0.3, sel + 0.3, D - 0.6, 0.4);
+}
+
+function drawSim(sel) {
+  const svg = document.getElementById('sim');
+  const W = Math.max(280, svg.clientWidth), H = 180, L = 40, B = 22, T = 8;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const s = PE.map(v => dot(PE[sel], v));
+  const max = D / 2;  // self-similarity = sum of sin^2+cos^2 = D/2
+  const x = p => L + p / (N - 1) * (W - L - 10);
+  const y = v => T + (max - v) / (max + 8) * (H - T - B);
+  const parts = [];
+  parts.push(`<line x1="${L}" x2="${W - 10}" y1="${y(0)}" y2="${y(0)}" stroke="#98a2b3"/>`);
+  parts.push(`<text class="axis" x="${L - 4}" y="${y(max) + 4}" text-anchor="end">${max}</text>`);
+  parts.push(`<text class="axis" x="${L - 4}" y="${y(0) + 4}" text-anchor="end">0</text>`);
+  parts.push(`<text class="axis" x="${L}" y="${H - 6}">0</text>`);
+  parts.push(`<text class="axis" x="${W - 10}" y="${H - 6}" text-anchor="end">99</text>`);
+  parts.push(`<polyline fill="none" stroke="#2f6fde" stroke-width="2" points="${s.map((v, p) => `${x(p)},${y(v)}`).join(' ')}"/>`);
+  parts.push(`<circle cx="${x(sel)}" cy="${y(s[sel])}" r="4" fill="#d9480f"/>`);
+  document.getElementById('sim').innerHTML = parts.join('');
+}
+
+function update() {
+  const p = parseInt(document.getElementById('pos').value, 10);
+  document.getElementById('pval').textContent = p;
+  drawHeat(p);
+  drawSim(p);
+}
+document.getElementById('pos').addEventListener('input', update);
+window.addEventListener('resize', update);
+update();
+</script>
+</body>
+</html>
