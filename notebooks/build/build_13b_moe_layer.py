@@ -1,0 +1,168 @@
+"""Builds notebooks/13b-moe-layer.ipynb (section 13: an MoE layer by hand, collapse and balancing).
+
+Student-facing text is Russian. Usage: python build_13b_moe_layer.py notebooks/13b-moe-layer.ipynb
+"""
+import sys
+
+from nbutil import build
+
+cells = [
+    ("md", """# Слой MoE своими руками
+
+Ноутбук к разделу 13 курса «LLM без магии».
+
+1. Соберём слой Mixture of Experts на NumPy: роутер, выбор top-k, смешивание ответов экспертов.
+2. Обучим маленькую модель с экспертами на игрушечной задаче и увидим схлопывание своими глазами.
+3. Сравним три режима: без балансировки, со вспомогательным лоссом и со смещением без лосса.
+
+Запускайте ячейки по очереди: `Shift+Enter`. Всё работает на обычном процессоре; часть 2 идёт пару минут."""),
+    ("md", """## 1. Слой MoE на NumPy
+
+Эксперт — это маленькая полносвязная сеть (раздел 2). Роутер — одна матрица $W_g$: оценка каждому эксперту. Дальше выбираем $k$ лучших и смешиваем их ответы с весами softmax по выбранным оценкам — как в Mixtral."""),
+    ("code", """import numpy as np
+np.set_printoptions(precision=3, suppress=True)
+rng = np.random.default_rng(0)
+
+d, n_experts, k = 8, 4, 2          # размер вектора токена, число экспертов, сколько берём
+
+# Каждый эксперт: два слоя с ReLU между ними
+experts = [(rng.normal(size=(d, 16)) / d**0.5, rng.normal(size=(16, d)) / 4) for _ in range(n_experts)]
+W_g = rng.normal(size=(d, n_experts)) / d**0.5   # роутер
+
+def expert_forward(e, x):
+    W1, W2 = experts[e]
+    return np.maximum(x @ W1, 0) @ W2
+
+def softmax(z):
+    z = z - z.max()
+    return np.exp(z) / np.exp(z).sum()
+
+def moe_forward(x, verbose=False):
+    logits = x @ W_g                          # одна оценка на эксперта
+    top = np.argsort(logits)[-k:][::-1]       # номера k лучших
+    w = softmax(logits[top])                  # веса только по выбранным
+    out = sum(w_i * expert_forward(e, x) for w_i, e in zip(w, top))
+    if verbose:
+        print("оценки роутера:", logits)
+        print("выбраны эксперты:", top, "с весами", w)
+    return out, top
+
+x = rng.normal(size=d)                        # один «токен»
+out, top = moe_forward(x, verbose=True)
+print("выход слоя:", out)"""),
+    ("md", """Остальные эксперты для этого токена не считались вовсе — в этом вся экономия.
+
+Теперь пропустим через слой тысячу случайных токенов и посчитаем **нагрузку**: какая доля выборов досталась каждому эксперту. Идеал — поровну, по $1/4$."""),
+    ("code", """X = rng.normal(size=(1000, d))
+counts = np.zeros(n_experts)
+for x in X:
+    _, top = moe_forward(x)
+    counts[top] += 1
+load = counts / counts.sum()
+print("нагрузка:", load)
+print("MaxVio (насколько самый загруженный превышает среднюю нагрузку):", round(load.max() / load.mean() - 1, 2))"""),
+    ("md", """Пока роутер случайный и ничему не учился, нагрузка почти ровная. Посмотрим, что с ней станет при обучении.
+
+## 2. Обучаем MoE и смотрим на схлопывание
+
+Для обучения возьмём PyTorch: он сам посчитает градиенты (раздел 2). Слой тот же, что выше, только эксперты обучаются.
+
+**Задача.** Точки собраны в 8 облаков, и в каждом облаке своё правило, как из входа получить ответ. Экспертов тоже 8, и на каждый токен работает **один** ($k = 1$, как в Switch Transformer). В идеале каждый эксперт берёт себе одно облако, и нагрузка у всех по $1/8 = 12{,}5\\%$.
+
+Вес выбранного эксперта — его вероятность по softmax среди всех восьми. Так роутер получает градиент: если с этим экспертом ошибка меньше, его вероятность для таких токенов растёт."""),
+    ("code", """import torch, torch.nn as nn
+torch.set_num_threads(2)
+
+D, E, K, CLOUDS = 16, 8, 1, 8
+
+def make_data(n, g):
+    centers = torch.randn(CLOUDS, D, generator=g)
+    rules = torch.randn(CLOUDS, D, D, generator=g) / D**0.5
+    c = torch.randint(0, CLOUDS, (n,), generator=g)
+    x = centers[c] + 0.3 * torch.randn(n, D, generator=g)
+    y = torch.einsum("nij,nj->ni", rules[c], x)
+    return x, y
+
+X, Y = make_data(24000, torch.Generator().manual_seed(1))
+x_train, y_train, x_test, y_test = X[:20000], Y[:20000], X[20000:], Y[20000:]
+
+class MoE(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.router = nn.Linear(D, E, bias=False)
+        self.experts = nn.ModuleList([nn.Sequential(nn.Linear(D, 32), nn.ReLU(), nn.Linear(32, D)) for _ in range(E)])
+        self.bias = torch.zeros(E)      # смещение для балансировки без лосса; градиентом не учится
+
+    def forward(self, x, use_bias=False):
+        p = torch.softmax(self.router(x), dim=-1)            # вероятность каждого эксперта
+        choice = p + (self.bias if use_bias else 0)          # смещение влияет только на выбор
+        idx = choice.topk(K, dim=-1).indices                 # номера выбранных экспертов
+        w = p.gather(-1, idx)                                # веса — без смещения
+        out = torch.zeros_like(x)
+        for e in range(E):
+            mask = (idx == e)
+            rows = mask.any(-1)
+            if rows.any():
+                out[rows] += (w * mask).sum(-1)[rows].unsqueeze(-1) * self.experts[e](x[rows])
+        load = torch.stack([(idx == e).any(-1).float().mean() for e in range(E)]) / K
+        return out, load, p.mean(0)
+
+def train(mode, seed, steps=1500, alpha=0.01, rate=0.001):
+    \"\"\"mode: 'нет' — без балансировки, 'лосс' — вспомогательный лосс, 'смещение' — без лосса.\"\"\"
+    torch.manual_seed(seed)
+    model = MoE()
+    opt = torch.optim.Adam(model.parameters(), lr=3e-3)
+    for step in range(steps):
+        i = torch.randint(0, len(x_train), (256,))
+        out, load, P = model(x_train[i], use_bias=(mode == "смещение"))
+        loss = ((out - y_train[i]) ** 2).mean()
+        if mode == "лосс":
+            loss = loss + alpha * E * (load * P).sum()       # вспомогательный лосс из Switch Transformer
+        opt.zero_grad(); loss.backward(); opt.step()
+        if mode == "смещение":
+            with torch.no_grad():                            # правило: перегружен — смещение вниз, недогружен — вверх
+                model.bias += rate * torch.sign(load.mean() - load)
+    with torch.no_grad():
+        out, load, _ = model(x_test, use_bias=(mode == "смещение"))
+    return ((out - y_test) ** 2).mean().item(), load
+
+mse, load = train("нет", seed=1)
+print("нагрузка, %:", (load * 100).round().int().tolist())
+print("ошибка на проверке:", round(mse, 4))"""),
+    ("md", """Посмотрите на нагрузку: часть экспертов получила **ноль** токенов, а кто-то тянет два облака сразу. Богатые разбогатели: эксперт, которому в начале чуть чаще доставались токены, обучился быстрее, и роутер стал отправлять к нему ещё больше.
+
+## 3. Три режима на пяти запусках
+
+Повторим обучение с пятью разными начальными случайными числами (`seed`) в каждом из трёх режимов. Это займёт пару минут."""),
+    ("code", """rows = []
+for mode in ["нет", "лосс", "смещение"]:
+    for seed in range(5):
+        mse, load = train(mode, seed)
+        idle = int((load < 0.01).sum())
+        maxvio = load.max().item() / load.mean().item() - 1
+        rows.append((mode, seed, mse, idle, maxvio))
+        print(f"{mode:9s} seed={seed}  ошибка={mse:.4f}  простаивают={idle}  MaxVio={maxvio:.2f}  нагрузка,%={(load*100).round().int().tolist()}")
+
+print()
+for mode in ["нет", "лосс", "смещение"]:
+    r = [x for x in rows if x[0] == mode]
+    print(f"{mode:9s} в среднем: ошибка={sum(x[2] for x in r)/5:.4f}, простаивающих экспертов={sum(x[3] for x in r)/5:.1f}")"""),
+    ("md", """Что должно получиться:
+
+- **без балансировки** в каждом запуске простаивает один-три эксперта;
+- **вспомогательный лосс** с $\\alpha = 0{,}01$ помогает не всегда: штраф тянет роутер в одну сторону, основная ошибка — в другую, и подобрать силу штрафа непросто;
+- **смещение** выравнивает нагрузку во всех запусках, и ошибка у него самая низкая: все восемь экспертов работают.
+
+Это игрушечная задача, и в больших моделях числа другие. Но механизм тот же, что в статье о балансировке без лосса из урока 13.3.
+
+## 4. Попробуйте сами
+
+- Поставьте `alpha=0.1` в режиме «лосс». Выровняется ли нагрузка? Что станет с ошибкой?
+- Поменяйте `K = 2` в начале части 2 и перезапустите ячейки. Схлопывание станет сильнее или слабее?
+- Сделайте `rate` в десять раз больше или меньше. Что происходит со смещением, если шаг слишком грубый?
+
+Если какая-то строчка непонятна, попросите ИИ-ассистента её объяснить."""),
+]
+
+if __name__ == "__main__":
+    build(sys.argv[1], cells)
