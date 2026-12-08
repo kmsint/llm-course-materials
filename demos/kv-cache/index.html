@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KV-кэш: не пересчитывать прошлое</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --calc: #e8710a; --cache: #7fa8e0; --prompt: #dbe8ff; --prompt-ink: #1f4fa3; --gen: #ffe7c2; --gen-ink: #8a4b00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.primary { background: var(--calc); border-color: var(--calc); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .text { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; min-height: 30px; }
+  .tok { padding: 2px 7px; border-radius: 6px; white-space: pre; font-size: 15px; background: var(--prompt); color: var(--prompt-ink); }
+  .tok.gen { background: var(--gen); color: var(--gen-ink); }
+  .tok.ghost { visibility: hidden; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .table { display: grid; gap: 2px; }
+  .row { display: grid; grid-template-columns: 3.2em repeat(15, minmax(0, 1fr)); gap: 2px; align-items: center; }
+  .row .lab { font-size: 12px; color: var(--muted); }
+  .cell { height: 16px; border-radius: 3px; background: #eef1f5; }
+  .cell.calc { background: var(--calc); }
+  .cell.cache { background: var(--cache); }
+  .count { margin-top: 8px; font-size: 14px; }
+  .count b { font-variant-numeric: tabular-nums; font-size: 18px; }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin: 10px 0 0; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; background: var(--c); }
+  .status { margin-top: 12px; padding: 8px 12px; border-left: 4px solid var(--calc); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 4.4em; font-size: 14px; }
+  @media (max-width: 700px) { .status { min-height: 7.4em; } }
+</style>
+</head>
+<body>
+<h1>KV-кэш: не пересчитывать прошлое</h1>
+<p class="sub">Тот же текст, что в демке из урока 0.4. Слева модель на каждом шаге заново обрабатывает весь текст, справа — хранит ключи и значения уже обработанных токенов и считает только новый.</p>
+
+<div class="controls">
+  <button class="primary" id="step">Следующий токен</button>
+  <button id="all">До конца</button>
+  <button id="reset">Сначала</button>
+</div>
+
+<div class="text" id="text"></div>
+
+<div class="grid2">
+  <div class="panel">
+    <h2>Без кэша</h2>
+    <div class="table" id="t0"></div>
+    <div class="count">Обработано токенов: <b id="c0">0</b></div>
+  </div>
+  <div class="panel">
+    <h2>С KV-кэшем</h2>
+    <div class="table" id="t1"></div>
+    <div class="count">Обработано токенов: <b id="c1">0</b> · взято из кэша: <b id="r1">0</b></div>
+  </div>
+</div>
+<div class="legend">
+  <span style="--c: var(--calc)">токен прогоняется через все слои модели</span>
+  <span style="--c: var(--cache)">ключи и значения берутся из кэша</span>
+</div>
+<div class="status" id="status"></div>
+
+<script>
+const PROMPT = ["Жили", "-", "были", " дед", " да"];
+const GEN = [" баба", ".", " Была", " у", " них", " кур", "очка", " Ряба", ".", "⟨конец⟩"];
+const N = PROMPT.length + GEN.length;
+const el = id => document.getElementById(id);
+let step = 0;
+
+function buildTable(id) {
+  const t = el(id); const rows = [];
+  for (let s = 0; s < GEN.length; s++) {
+    const r = document.createElement('div'); r.className = 'row';
+    const lab = document.createElement('span'); lab.className = 'lab'; lab.textContent = `шаг ${s + 1}`;
+    r.appendChild(lab);
+    const cells = [];
+    for (let j = 0; j < N; j++) { const c = document.createElement('span'); c.className = 'cell'; r.appendChild(c); cells.push(c); }
+    t.appendChild(r); rows.push(cells);
+  }
+  return rows;
+}
+const R0 = buildTable('t0'), R1 = buildTable('t1');
+
+// Reserve the full text width up front so the layout does not jump.
+const textEl = el('text');
+const chips = [...PROMPT, ...GEN].map((t, i) => {
+  const s = document.createElement('span'); s.className = 'tok' + (i >= PROMPT.length ? ' gen' : ''); s.textContent = t;
+  textEl.appendChild(s); return s;
+});
+
+function render() {
+  let c0 = 0, c1 = 0, r1 = 0;
+  for (let s = 0; s < GEN.length; s++) {
+    const len = PROMPT.length + s;          // tokens on the input at step s+1
+    for (let j = 0; j < N; j++) {
+      const on = s < step && j < len;
+      R0[s][j].className = 'cell' + (on ? ' calc' : '');
+      const fresh = s === 0 ? true : j === len - 1;
+      R1[s][j].className = 'cell' + (on ? (fresh ? ' calc' : ' cache') : '');
+      if (on) { c0++; if (fresh) c1++; else r1++; }
+    }
+  }
+  el('c0').textContent = c0; el('c1').textContent = c1; el('r1').textContent = r1;
+  chips.forEach((c, i) => c.classList.toggle('ghost', i >= PROMPT.length + step));
+  el('step').disabled = el('all').disabled = step >= GEN.length;
+  let msg;
+  if (step === 0) msg = 'Нажмите «Следующий токен». На входе 5 токенов промпта.';
+  else if (step === 1) msg = '<b>Шаг 1 — prefill.</b> Обе модели прогоняют все 5 токенов промпта и выдают «' + GEN[0].trim() + '». Справа ключи и значения этих 5 токенов сохраняются в кэш.';
+  else if (step < GEN.length) msg = `<b>Шаг ${step}.</b> Без кэша модель снова прогоняет все ${PROMPT.length + step - 1} токенов. С кэшем — только последний выданный токен «${GEN[step - 2].trim()}», а ключи и значения остальных ${PROMPT.length + step - 2} берёт из кэша.`;
+  else msg = `<b>Готово.</b> Результат одинаковый, но без кэша модель обработала ${c0} токенов, а с кэшем — ${c1}: в ${(c0 / c1).toFixed(1).replace('.', ',')} раза меньше. Чем длиннее текст, тем больше разница.`;
+  el('status').innerHTML = msg;
+}
+el('step').onclick = () => { if (step < GEN.length) { step++; render(); } };
+el('all').onclick = () => { step = GEN.length; render(); };
+el('reset').onclick = () => { step = 0; render(); };
+render();
+</script>
+</body>
+</html>
