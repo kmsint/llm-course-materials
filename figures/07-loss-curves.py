@@ -13,20 +13,28 @@ s = np.arange(1000)
 noise = lambda k: rng.normal(0, k, s.size)
 
 healthy = 1.6 + 2.4 * np.exp(-s / 120) + 0.25 * np.exp(-s / 900) + noise(0.02)
+healthy_val = 1.75 + 2.3 * np.exp(-s / 120) + 0.25 * np.exp(-s / 900) + noise(0.015)
 spike = healthy.copy()
-spike[520:560] += np.concatenate([np.linspace(0, 1.6, 8), np.linspace(1.6, 0, 32)])
+bump = np.concatenate([np.linspace(0, 1.6, 8), np.linspace(1.6, 0, 32)])
+spike[520:560] += bump
+spike_val = healthy_val.copy()
+spike_val[520:560] += 0.8 * bump
 diverge = 1.6 + 2.4 * np.exp(-s / 120) + noise(0.02)
 diverge[380:] = diverge[380] + np.exp((s[380:] - 380) / 40) - 1
 diverge = np.where(diverge > 6, np.nan, diverge)
+diverge_val = 1.75 + 2.3 * np.exp(-s / 120) + noise(0.015)
+diverge_val[380:] = diverge_val[380] + np.exp((s[380:] - 380) / 40) - 1
+diverge_val = np.where(diverge_val > 6, np.nan, diverge_val)
 train = 1.2 + 2.8 * np.exp(-s / 150) - 0.0004 * s + noise(0.015)
 val = 1.75 + 2.25 * np.exp(-s / 150) + 0.0009 * np.maximum(s - 300, 0) + noise(0.015)
 
+# Every panel shows both curves, so the overfitting one cannot be spotted by its legend alone.
 fig, axes = plt.subplots(2, 2, figsize=(10, 6), sharex=True)
 panels = [
-    ("А", [(healthy, "обучение")]),
-    ("Б", [(spike, "обучение")]),
-    ("В", [(diverge, "обучение")]),
-    ("Г", [(train, "обучение"), (val, "проверка")]),
+    ("А", [(healthy, "обучение"), (healthy_val, "проверка")]),
+    ("Б", [(train, "обучение"), (val, "проверка")]),
+    ("В", [(diverge, "обучение"), (diverge_val, "проверка")]),
+    ("Г", [(spike, "обучение"), (spike_val, "проверка")]),
 ]
 for ax, (name, lines) in zip(axes.flat, panels):
     for y, label in lines:
@@ -34,7 +42,7 @@ for ax, (name, lines) in zip(axes.flat, panels):
     ax.set_title(name, fontsize=16, loc="left")
     ax.set_ylim(0.5, 6)
     ax.grid(alpha=0.3)
-    if len(lines) > 1:
+    if name == "А":
         ax.legend()
 for ax in axes[1]:
     ax.set_xlabel("шаг обучения")
