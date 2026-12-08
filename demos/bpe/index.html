@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BPE: склеиваем частые пары</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --muted:#6b6b70; --line:#e3e3e8; --accent:#2f6fde; --new:#ffd54a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p.hint { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+  .controls { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:8px; }
+  button { font: inherit; padding: 6px 12px; border:1px solid var(--line); border-radius:8px; background:#f5f6f8; cursor:pointer; }
+  button.primary { background: var(--accent); color:#fff; border-color: var(--accent); }
+  button:disabled { opacity:.5; cursor: default; }
+  .stats { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:6px; margin-bottom:8px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .stat b { display:block; font-size:18px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .last { min-height: 2.9em; margin: 0 0 8px; font-size: 14px; }
+  .last code { background:#f1f2f5; border-radius:4px; padding:0 4px; }
+  .grid { display:grid; grid-template-columns: 1fr 230px; gap:8px; }
+  .box { border:1px solid var(--line); border-radius:8px; padding:8px; height: 360px; overflow:auto; }
+  .tokens { line-height: 1.9; }
+  .tok { display:inline-block; padding: 0 2px; margin: 0 1px 2px 0; border-radius:4px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
+  .c0 { background:#e8f0fe; } .c1 { background:#fde8ef; } .c2 { background:#e6f6ec; } .c3 { background:#fff1dc; } .c4 { background:#efe8fd; }
+  .tok.new { background: var(--new) !important; outline: 1px solid #c9a400; }
+  .sp { color:#9aa0a6; }
+  ol.merges { margin:0; padding-left: 2.6em; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  ol.merges li { white-space: pre; }
+  .boxtitle { font-size:12px; color:var(--muted); margin: 0 0 4px; }
+  textarea { width:100%; height: 90px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; border:1px solid var(--line); border-radius:8px; padding:6px; }
+  details { margin-top: 8px; }
+  @media (max-width: 640px) {
+    .grid { grid-template-columns: 1fr; }
+    .box { height: 260px; }
+    .box.side { height: 160px; }
+    .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .last { min-height: 4.35em; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BPE: склеиваем частые пары</h1>
+  <p class="hint">Сначала каждый символ — отдельный токен. Каждая склейка находит самую частую пару соседних токенов внутри слов и превращает её в новый токен. Жёлтым подсвечены токены, появившиеся на последнем шаге. Пробел показан точкой «·».</p>
+  <div class="controls">
+    <button class="primary" id="b1">Склеить 1</button>
+    <button id="b10">+10</button>
+    <button id="b100">+100</button>
+    <button id="reset">Сначала</button>
+  </div>
+  <div class="stats">
+    <div class="stat"><b id="sMerges">0</b><span>склеек = новых токенов</span></div>
+    <div class="stat"><b id="sTokens">0</b><span>токенов в тексте</span></div>
+    <div class="stat"><b id="sChars">0</b><span>символов в тексте</span></div>
+    <div class="stat"><b id="sRatio">1.00</b><span>символов на токен</span></div>
+  </div>
+  <p class="last" id="last">Нажмите «Склеить 1».</p>
+  <div class="grid">
+    <div class="box"><div class="tokens" id="tokens"></div></div>
+    <div class="box side"><p class="boxtitle">Выученные склейки (по порядку)</p><ol class="merges" id="merges"></ol></div>
+  </div>
+  <details>
+    <summary>Свой текст</summary>
+    <p class="hint">Вставьте любой текст: токенизатор обучится на нём с нуля.</p>
+    <textarea id="src"></textarea>
+    <button id="apply">Обучать на этом тексте</button>
+  </details>
+</div>
+<script>
+const DEFAULT_TEXT = "«Мой дядя самых честных правил,\nКогда не в шутку занемог,\nОн уважать себя заставил\nИ лучше выдумать не мог;\nЕго пример другим наука;\nНо, Боже мой, какая скука\nС больным сидеть и день и ночь,\nНе отходя ни шагу прочь!\nКакое низкое коварство\nПолуживого забавлять,\nЕму подушки поправлять,\nПечально подносить лекарство,\nВздыхать и думать про себя:\nКогда же чёрт возьмет тебя!»\n\nТак думал молодой повеса,\nЛетя в пыли на почтовых,\nВсевышней волею Зевеса\nНаследник всех своих родных.\nДрузья Людмилы и Руслана!\nС героем моего романа\nБез предисловий сей же час\nПозвольте познакомить вас:\nОнегин, добрый мой приятель,\nРодился на брегах Невы,\nГде, может быть, родились вы\nИли блистали, мой читатель!\nТам некогда гулял и я:\nНо вреден север для меня.\n\nСлужив отлично, благородно,\nДолгами жил его отец,\nДавал три бала ежегодно\nИ промотался наконец.\nСудьба Евгения хранила:\nСперва Madame за ним ходила,\nПотом Monsieur её сменил.\nРебёнок был резов, но мил.\nMonsieur l’Abbé, француз убогой,\nЧтоб не измучилось дитя,\nУчил его всему шутя,\nНе докучал моралью строгой,\nСлегка за шалости бранил\nИ в Летний сад гулять водил.";
+const PAT = / ?[\p{L}\p{N}_]+| ?[^\p{L}\p{N}_\s]+|\s+/gu;  // same pre-tokenization as notebooks/06a-bpe.ipynb
+let words, order, merges, lastToken, text;
+
+function show(s) { return s.replace(/ /g, '·'); }
+
+function init(src) {
+  text = src.toLowerCase();
+  const pieces = text.match(PAT) || [];
+  // words: piece string -> {toks, count}; order: sequence of piece keys as in text
+  words = new Map(); order = [];
+  for (const p of pieces) {
+    if (!words.has(p)) words.set(p, { toks: Array.from(p), count: 0 });
+    words.get(p).count++;
+    order.push(p);
+  }
+  merges = []; lastToken = null;
+  render();
+  document.getElementById('last').textContent = 'Нажмите «Склеить 1».';
+}
+
+function step() {
+  const counts = new Map();
+  let best = null, bestN = 0;
+  for (const w of words.values()) {
+    const t = w.toks;
+    if (/^\s+$/.test(t.join(''))) continue;
+    for (let i = 0; i + 1 < t.length; i++) {
+      const k = t[i] + '\u0000' + t[i + 1];
+      const n = (counts.get(k) || 0) + w.count;
+      counts.set(k, n);
+      if (n > bestN) { bestN = n; best = k; }
+    }
+  }
+  if (!best || bestN < 2) return false;
+  const [a, b] = best.split('\u0000');
+  const ab = a + b;
+  for (const w of words.values()) {
+    const t = w.toks, out = [];
+    for (let i = 0; i < t.length; i++) {
+      if (i + 1 < t.length && t[i] === a && t[i + 1] === b) { out.push(ab); i++; }
+      else out.push(t[i]);
+    }
+    w.toks = out;
+  }
+  merges.push([a, b, bestN]);
+  lastToken = ab;
+  document.getElementById('last').innerHTML =
+    `Склейка ${merges.length}: <code>${esc(show(a))}</code> + <code>${esc(show(b))}</code> → <code>${esc(show(ab))}</code> — пара встретилась ${bestN} ${times(bestN)}.`;
+  return true;
+}
+
+function times(n) { const d = n % 10, h = n % 100; return (d >= 2 && d <= 4 && (h < 12 || h > 14)) ? 'раза' : 'раз'; }
+
+function esc(s) { return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+function render() {
+  let total = 0, html = '', color = 0;
+  for (const p of order) {
+    const w = words.get(p);
+    for (const t of w.toks) {
+      total++;
+      if (t === '\n' || /^\n+$/.test(t)) { html += '<span class="tok sp">↵</span><br>'.repeat(Math.min(t.length, 2)); continue; }
+      const cls = 'tok c' + (color++ % 5) + (t === lastToken ? ' new' : '');
+      html += `<span class="${cls}">${esc(show(t))}</span>`;
+    }
+  }
+  document.getElementById('tokens').innerHTML = html;
+  document.getElementById('sMerges').textContent = merges.length;
+  document.getElementById('sTokens').textContent = total;
+  document.getElementById('sChars').textContent = text.length;
+  document.getElementById('sRatio').textContent = (text.length / Math.max(total, 1)).toFixed(2);
+  document.getElementById('merges').innerHTML = merges.map(([a, b]) => `<li>${esc(show(a))} + ${esc(show(b))}</li>`).join('');
+  const m = document.getElementById('merges'); m.parentElement.scrollTop = m.parentElement.scrollHeight;
+}
+
+function run(n) {
+  let ok = true;
+  for (let i = 0; i < n && ok; i++) ok = step();
+  render();
+  if (!ok) document.getElementById('last').textContent = 'Больше нечего склеивать: каждая пара встречается не больше одного раза.';
+}
+
+document.getElementById('b1').onclick = () => run(1);
+document.getElementById('b10').onclick = () => run(10);
+document.getElementById('b100').onclick = () => run(100);
+document.getElementById('reset').onclick = () => init(text);
+document.getElementById('apply').onclick = () => { const v = document.getElementById('src').value.trim(); if (v) init(v); };
+document.getElementById('src').value = DEFAULT_TEXT;
+init(DEFAULT_TEXT);
+</script>
+</body>
+</html>
