@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Роутер MoE и балансировка</title>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --bar: #7aa2e3; --hot: #d9480f; --dead: #c4cbd6; --ideal: #2b3445;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .modes button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .speed { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; margin-left: auto; }
+  .speed input { width: 120px; accent-color: var(--accent); }
+  @media (max-width: 640px) { .speed { margin-left: 0; } }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .stream { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  @media (max-width: 480px) { .stream { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .tok { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 14px;
+    display: flex; justify-content: space-between; gap: 4px; white-space: nowrap; overflow: hidden; }
+  .tok .to { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .bars { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; align-items: end; height: 170px; position: relative; padding-top: 4px; }
+  .bar { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; position: relative; }
+  .bar .col { width: 100%; background: var(--bar); border-radius: 4px 4px 0 0; transition: height .25s ease-out, background .25s; }
+  .bar.hot .col { background: var(--hot); }
+  .bar.dead .col { background: var(--dead); }
+  .bar .pct { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; height: 1.4em; }
+  .bar .name { font-size: 12px; font-weight: 600; margin-top: 2px; }
+  .ideal { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ideal); opacity: .5; pointer-events: none; }
+  .heat { display: grid; grid-template-columns: 4.6em repeat(8, minmax(0, 1fr)); gap: 2px; font-size: 12px; }
+  .heat .h { text-align: center; color: var(--muted); font-weight: 600; }
+  .heat .r { color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .heat .c { height: 14px; border-radius: 2px; background: #e7ebf1; }
+  .metrics { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0 8px; font-size: 14px; }
+  .metrics b { font-variant-numeric: tabular-nums; }
+  .status { padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 4.4em; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>Роутер MoE: почему эксперты схлопываются и как их балансируют</h1>
+<p class="sub">8 экспертов, каждый токен идёт к двум лучшим (top-2). Эксперт, который получает больше токенов, лучше обучается — и роутер начинает выбирать его ещё чаще.</p>
+
+<div class="modes" role="group" aria-label="Способ балансировки">
+  <button data-mode="none" aria-pressed="true">Без балансировки</button>
+  <button data-mode="aux" aria-pressed="false">Вспомогательный лосс</button>
+  <button data-mode="bias" aria-pressed="false">Смещение без лосса</button>
+</div>
+<div class="controls">
+  <button class="primary" id="run">▶ Запустить</button>
+  <button id="step">Шаг</button>
+  <button id="reset">Сначала</button>
+  <label class="speed">Скорость <input type="range" id="speed" min="0" max="4" step="1" value="2"></label>
+</div>
+
+<div class="grid">
+  <div class="panel">
+    <h2>Нагрузка на экспертов <span style="text-transform:none;font-weight:400;letter-spacing:0">(пунктир — поровну, 12,5%)</span></h2>
+    <div class="bars" id="bars"></div>
+  </div>
+  <div class="panel">
+    <h2>Последние токены → эксперты</h2>
+    <div class="stream" id="stream"></div>
+  </div>
+</div>
+
+<div class="metrics">
+  <span>Шаг обучения: <b id="m-step">0</b></span>
+  <span>Самый загруженный эксперт: <b id="m-max">—</b> от идеала</span>
+  <span>Простаивающих экспертов: <b id="m-dead">—</b></span>
+</div>
+<div class="status" id="status"></div>
+
+<div class="panel" style="margin-top:12px">
+  <h2>Какие токены к каким экспертам попадают</h2>
+  <div class="heat" id="heat"></div>
+</div>
+
+<script>
+(() => {
+  const E = 8, K = 2, D = 6, B = 64;
+  const IDEAL = 1 / E;
+  const NAMES = ["кот", "дом", "бежать", "синий", "def", "return", "{", "}", "∫", "x²", "=", "3,14", "Париж", "Москва", ".", ","];
+  const T = NAMES.length;
+  const STEP_MS = [700, 350, 160, 60, 15];
+  const TEXT = {
+    none: "Без балансировки работает положительная обратная связь: эксперт, которому случайно досталось чуть больше токенов, обучается лучше, роутер выбирает его ещё чаще — и через несколько десятков шагов почти все токены уходят к двум экспертам. Остальные простаивают, их параметры зря занимают память.",
+    aux: "Вспомогательный лосс штрафует роутер за неравномерную нагрузку: к основной ошибке добавляется слагаемое, которое растёт, когда одни эксперты перегружены, а другие простаивают. Нагрузка выравнивается, но градиент этого штрафа течёт в роутер вместе с основным и мешает ему учиться тому, что действительно важно.",
+    bias: "Смещение без лосса: к оценке каждого эксперта прибавляется число, которое используется только для выбора top-k. После каждого шага смещение перегруженных экспертов чуть уменьшают, недогруженных — чуть увеличивают. Никакого дополнительного градиента нет, а нагрузка выравнивается.",
+  };
+
+  let seed, rng, W, c, bias, load, heat, stepN, lastBatch, mode = "none", timer = null;
+
+  function mulberry32(a) {
+    return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  function gauss() { const u = 1 - rng(), v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+  // Token features are fixed for the page so that runs differ only by mode.
+  const featRng = mulberry32(7);
+  const FEAT = Array.from({ length: T }, () => {
+    const x = Array.from({ length: D }, () => {
+      const a = 1 - featRng(), b = featRng(); return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b);
+    });
+    const n = Math.hypot(...x); return x.map(z => z / n);
+  });
+
+  function reset() {
+    seed = 12345; rng = mulberry32(seed);
+    W = Array.from({ length: E }, () => Array.from({ length: D }, () => gauss() * 0.3));
+    c = new Array(E).fill(0); bias = new Array(E).fill(0);
+    load = new Array(E).fill(IDEAL);
+    heat = Array.from({ length: T }, () => new Array(E).fill(K / E));
+    stepN = 0; lastBatch = [];
+    render();
+  }
+
+  function dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+
+  function trainStep() {
+    const count = new Array(E).fill(0);
+    const sumX = Array.from({ length: E }, () => new Array(D).fill(0));
+    const hitT = Array.from({ length: T }, () => new Array(E).fill(0));
+    const seenT = new Array(T).fill(0);
+    lastBatch = [];
+    for (let i = 0; i < B; i++) {
+      const t = Math.floor(rng() * T), x = FEAT[t];
+      const sel = Array.from({ length: E }, (_, e) => ({ e, s: dot(W[e], x) + c[e] + (mode === "bias" ? bias[e] : 0) }))
+        .sort((p, q) => q.s - p.s).slice(0, K).map(o => o.e);
+      seenT[t]++;
+      for (const e of sel) { count[e]++; hitT[t][e]++; for (let d = 0; d < D; d++) sumX[e][d] += x[d]; }
+      if (i < 12) lastBatch.push({ t, sel });
+    }
+    const f = count.map(n => n / (B * K));
+    for (let e = 0; e < E; e++) {
+      // Specialisation: an expert drifts towards the tokens it processed.
+      if (count[e]) for (let d = 0; d < D; d++) W[e][d] = 0.97 * W[e][d] + 0.03 * sumX[e][d] / count[e];
+      // Rich get richer: more tokens -> better trained -> router prefers it more.
+      c[e] += 0.6 * (f[e] - IDEAL);
+      if (mode === "aux") c[e] -= 1.4 * (f[e] - IDEAL);
+      if (mode === "bias") bias[e] -= 0.1 * Math.sign(f[e] - IDEAL);
+      c[e] = Math.max(-6, Math.min(6, c[e]));
+      load[e] = 0.8 * load[e] + 0.2 * f[e];
+    }
+    for (let t = 0; t < T; t++) if (seenT[t])
+      for (let e = 0; e < E; e++) heat[t][e] = 0.8 * heat[t][e] + 0.2 * hitT[t][e] / seenT[t];
+    stepN++;
+  }
+
+  const bars = document.getElementById("bars");
+  const stream = document.getElementById("stream");
+  const heatEl = document.getElementById("heat");
+  const MAX_SHARE = 0.55;
+
+  function build() {
+    bars.innerHTML = "";
+    for (let e = 0; e < E; e++) {
+      const b = document.createElement("div"); b.className = "bar";
+      b.innerHTML = `<span class="pct"></span><span class="col"></span><span class="name">Э${e + 1}</span>`;
+      bars.appendChild(b);
+    }
+    const line = document.createElement("div"); line.className = "ideal"; 
+    bars.appendChild(line);
+    stream.innerHTML = "";
+    for (let i = 0; i < 12; i++) { const d = document.createElement("div"); d.className = "tok"; d.innerHTML = "<span>&nbsp;</span><span class='to'>&nbsp;</span>"; stream.appendChild(d); }
+    heatEl.innerHTML = "<span></span>" + Array.from({ length: E }, (_, e) => `<span class="h">Э${e + 1}</span>`).join("");
+    for (let t = 0; t < T; t++) {
+      heatEl.insertAdjacentHTML("beforeend", `<span class="r">${NAMES[t]}</span>` + "<span class='c'></span>".repeat(E));
+    }
+  }
+
+  function render() {
+    const nameH = 18, pctH = 18;
+    const colArea = bars.clientHeight - nameH - pctH - 4;
+    [...bars.querySelectorAll(".bar")].forEach((b, e) => {
+      const share = load[e];
+      b.querySelector(".col").style.height = Math.max(2, Math.min(1, share / MAX_SHARE) * colArea) + "px";
+      b.querySelector(".pct").textContent = Math.round(share * 100) + "%";
+      b.classList.toggle("hot", share > 2 * IDEAL);
+      b.classList.toggle("dead", share < 0.01);
+    });
+    bars.querySelector(".ideal").style.bottom = (nameH + IDEAL / MAX_SHARE * colArea) + "px";
+    [...stream.children].forEach((d, i) => {
+      const it = lastBatch[i];
+      d.children[0].textContent = it ? NAMES[it.t] : " ";
+      d.children[1].textContent = it ? "→ Э" + (it.sel[0] + 1) + ", Э" + (it.sel[1] + 1) : " ";
+    });
+    const cells = heatEl.querySelectorAll(".c");
+    for (let t = 0; t < T; t++) for (let e = 0; e < E; e++) {
+      const v = Math.min(1, heat[t][e]);
+      cells[t * E + e].style.background = `rgba(232,113,10,${(0.08 + 0.92 * v).toFixed(3)})`;
+    }
+    const mx = Math.max(...load);
+    document.getElementById("m-step").textContent = stepN;
+    document.getElementById("m-max").textContent = stepN ? "×" + (mx / IDEAL).toFixed(1) : "—";
+    document.getElementById("m-dead").textContent = stepN ? load.filter(v => v < 0.01).length + " из " + E : "—";
+    document.getElementById("status").textContent = TEXT[mode];
+  }
+
+  function stop() { clearInterval(timer); timer = null; document.getElementById("run").textContent = "▶ Запустить"; }
+  function start() {
+    stop();
+    const ms = STEP_MS[+document.getElementById("speed").value];
+    timer = setInterval(() => { trainStep(); render(); if (stepN >= 400) stop(); }, ms);
+    document.getElementById("run").textContent = "❚❚ Пауза";
+  }
+  document.getElementById("run").onclick = () => (timer ? stop() : start());
+  document.getElementById("step").onclick = () => { stop(); trainStep(); render(); };
+  document.getElementById("reset").onclick = () => { stop(); reset(); };
+  document.getElementById("speed").oninput = () => { if (timer) start(); };
+  document.querySelectorAll(".modes button").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".modes button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    mode = b.dataset.mode; stop(); reset();
+  });
+  window.addEventListener("resize", render);
+
+  // Test hook: run n steps in a mode and report loads.
+  window.__moe = (m, n) => { mode = m; reset(); for (let i = 0; i < n; i++) trainStep(); render(); return { load: load.slice(), dead: load.filter(v => v < 0.01).length, max: Math.max(...load) / IDEAL }; };
+
+  build(); reset();
+})();
+</script>
+</body>
+</html>
