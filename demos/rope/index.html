@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoPE: позиция как поворот</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --q: #1f6fd1; --k: #e8710a; --accent: #e8710a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  svg { width: 100%; height: auto; display: block; }
+  .ctl { display: grid; grid-template-columns: 9.5em 1fr 3.2em; gap: 6px 8px; align-items: center; font-size: 14px; margin-bottom: 6px; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+  .ctl output { text-align: right; font-variant-numeric: tabular-nums; }
+  .speeds { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+  button { font: inherit; font-size: 14px; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.on { border-color: var(--accent); background: #fff6ec; }
+  .readout { font-size: 14px; line-height: 1.6; }
+  .readout b { font-variant-numeric: tabular-nums; }
+  .q { color: var(--q); font-weight: 600; } .k { color: var(--k); font-weight: 600; }
+  .dials { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  @media (max-width: 640px) { .dials { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .dial { text-align: center; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>RoPE: позиция как поворот</h1>
+<p class="sub">Вектор запроса и вектор ключа поворачиваются на угол, пропорциональный позиции токена. Сдвиньте обе позиции на одно и то же число — и посмотрите, что произойдёт со скалярным произведением.</p>
+
+<div class="panel">
+  <h2>Одна пара координат</h2>
+  <div class="grid">
+    <svg id="plane" viewBox="-1.25 -1.25 2.5 2.5" aria-label="Плоскость с векторами запроса и ключа"></svg>
+    <div>
+      <div class="ctl"><label for="m">позиция <span class="q">запроса</span></label><input id="m" type="range" min="0" max="50" value="5"><output id="mo"></output></div>
+      <div class="ctl"><label for="n">позиция <span class="k">ключа</span></label><input id="n" type="range" min="0" max="50" value="2"><output id="no"></output></div>
+      <div style="font-size:14px;color:var(--muted)">Скорость поворота этой пары:</div>
+      <div class="speeds" id="speeds"></div>
+      <div class="speeds"><button id="shift">Сдвинуть обе позиции на +10</button><button id="reset">Сбросить</button></div>
+      <div class="readout" id="readout"></div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Все пары вектора сразу (размер 16)</h2>
+  <div class="ctl"><label for="p">позиция токена</label><input id="p" type="range" min="0" max="2000" value="0"><output id="po"></output></div>
+  <div class="dials" id="dials"></div>
+  <p class="sub" style="margin:8px 0 0">Первые пары крутятся быстро, как секундная стрелка, последние — медленно, как часовая. Быстрые различают соседние токены, медленные — далёкие.</p>
+</div>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const Q0 = { a: 20 * Math.PI / 180, r: 1.0 };
+const K0 = { a: 75 * Math.PI / 180, r: 0.8 };
+const SPEEDS = [ { name: 'быстрая', theta: 1.0 }, { name: 'средняя', theta: 0.1 }, { name: 'медленная', theta: 0.01 } ];
+let theta = SPEEDS[0].theta;
+
+const el = id => document.getElementById(id);
+function mk(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e); return e;
+}
+
+// Plane: y axis points up, so negate y when drawing.
+const plane = el('plane');
+mk('circle', { cx: 0, cy: 0, r: 1, fill: 'none', stroke: '#d9dee6', 'stroke-width': 0.01 }, plane);
+mk('line', { x1: -1.2, y1: 0, x2: 1.2, y2: 0, stroke: '#e3e7ee', 'stroke-width': 0.008 }, plane);
+mk('line', { x1: 0, y1: -1.2, x2: 0, y2: 1.2, stroke: '#e3e7ee', 'stroke-width': 0.008 }, plane);
+const defs = mk('defs', {}, plane);
+for (const [id, c] of [['hq', '#1f6fd1'], ['hk', '#e8710a']]) {
+  const m = mk('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse' }, defs);
+  mk('path', { d: 'M0,0 L10,5 L0,10 z', fill: c }, m);
+}
+const arc = mk('path', { fill: 'none', stroke: '#9aa5b5', 'stroke-width': 0.012, 'stroke-dasharray': '0.03 0.03' }, plane);
+const qGhost = mk('line', { x1: 0, y1: 0, stroke: '#1f6fd1', 'stroke-width': 0.012, opacity: 0.25 }, plane);
+const kGhost = mk('line', { x1: 0, y1: 0, stroke: '#e8710a', 'stroke-width': 0.012, opacity: 0.25 }, plane);
+const qLine = mk('line', { x1: 0, y1: 0, stroke: '#1f6fd1', 'stroke-width': 0.03, 'marker-end': 'url(#hq)' }, plane);
+const kLine = mk('line', { x1: 0, y1: 0, stroke: '#e8710a', 'stroke-width': 0.03, 'marker-end': 'url(#hk)' }, plane);
+function setLine(l, a, r) { l.setAttribute('x2', r * Math.cos(a)); l.setAttribute('y2', -r * Math.sin(a)); }
+setLine(qGhost, Q0.a, Q0.r); setLine(kGhost, K0.a, K0.r);
+
+const speedsEl = el('speeds');
+SPEEDS.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.textContent = s.name; if (i === 0) b.classList.add('on');
+  b.onclick = () => { theta = s.theta; [...speedsEl.children].forEach(x => x.classList.remove('on')); b.classList.add('on'); draw(); };
+  speedsEl.appendChild(b);
+});
+
+function deg(a) { let d = a * 180 / Math.PI % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; }
+
+function draw() {
+  const m = +el('m').value, n = +el('n').value;
+  el('mo').textContent = m; el('no').textContent = n;
+  const qa = Q0.a + m * theta, ka = K0.a + n * theta;
+  setLine(qLine, qa, Q0.r); setLine(kLine, ka, K0.r);
+  // Arc between the two rotated vectors at radius 0.35.
+  const r = 0.35, a1 = ka, a2 = qa;
+  let diff = deg(a2 - a1) * Math.PI / 180;
+  const large = Math.abs(diff) > Math.PI ? 1 : 0, sweep = diff > 0 ? 0 : 1;
+  arc.setAttribute('d', `M ${r * Math.cos(a1)} ${-r * Math.sin(a1)} A ${r} ${r} 0 ${large} ${sweep} ${r * Math.cos(a1 + diff)} ${-r * Math.sin(a1 + diff)}`);
+  const dot = Q0.r * K0.r * Math.cos(qa - ka);
+  el('readout').innerHTML =
+    `угол <span class="q">запроса</span>: <b>${deg(qa).toFixed(0)}°</b>, угол <span class="k">ключа</span>: <b>${deg(ka).toFixed(0)}°</b><br>` +
+    `угол между ними: <b>${deg(qa - ka).toFixed(1)}°</b><br>` +
+    `разность позиций: <b>${m - n}</b><br>` +
+    `скалярное произведение: <b>${dot.toFixed(3)}</b>`;
+}
+el('m').addEventListener('input', draw);
+el('n').addEventListener('input', draw);
+el('shift').onclick = () => {
+  const m = +el('m').value, n = +el('n').value;
+  if (Math.max(m, n) + 10 > 50) { el('m').value = m - Math.min(m, n); el('n').value = n - Math.min(m, n); }
+  else { el('m').value = m + 10; el('n').value = n + 10; }
+  draw();
+};
+el('reset').onclick = () => { el('m').value = 5; el('n').value = 2; draw(); };
+
+// Dials: d = 16, 8 pairs, theta_i = 10000^(-2i/16).
+const D = 16, dialsEl = el('dials'), hands = [];
+for (let i = 0; i < D / 2; i++) {
+  const th = Math.pow(10000, -2 * i / D);
+  const wrap = document.createElement('div'); wrap.className = 'dial';
+  const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '-1.1 -1.1 2.2 2.2');
+  mk('circle', { cx: 0, cy: 0, r: 1, fill: '#fff', stroke: '#d9dee6', 'stroke-width': 0.06 }, s);
+  const h = mk('line', { x1: 0, y1: 0, x2: 0, y2: -0.85, stroke: '#2b3445', 'stroke-width': 0.12, 'stroke-linecap': 'round' }, s);
+  wrap.appendChild(s);
+  const cap = document.createElement('div'); cap.textContent = `пара ${i + 1}`; wrap.appendChild(cap);
+  const cap2 = document.createElement('div'); cap2.textContent = `θ = ${th < 0.01 ? th.toExponential(0) : +th.toPrecision(2)}`; wrap.appendChild(cap2);
+  dialsEl.appendChild(wrap);
+  hands.push({ h, th });
+}
+function drawDials() {
+  const p = +el('p').value; el('po').textContent = p;
+  for (const { h, th } of hands) {
+    const a = p * th;
+    h.setAttribute('x2', 0.85 * Math.sin(a)); h.setAttribute('y2', -0.85 * Math.cos(a));
+  }
+}
+el('p').addEventListener('input', drawDials);
+draw(); drawDials();
+</script>
+</body>
+</html>
