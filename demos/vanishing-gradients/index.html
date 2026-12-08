@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Затухающие и взрывающиеся градиенты</title>
+<style>
+  :root { --fg:#1f2430; --muted:#667085; --blue:#2f6fde; --red:#d9480f; --green:#2b8a3e; --bg:#fff; --line:#e4e7ec; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p.lead { margin: 0 0 14px; color: var(--muted); }
+  .controls { display:grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+  @media (min-width: 640px) { .controls { grid-template-columns: 1fr 1fr; } }
+  label { display:block; font-size: 14px; color: var(--muted); }
+  label b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; }
+  .presets { display:flex; flex-wrap:wrap; gap: 8px; margin-bottom: 12px; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8f9fb; cursor: pointer; }
+  button:hover { background: #eef1f6; }
+  .readout { min-height: 3.2em; padding: 10px 12px; border-radius: 8px; background: #f8f9fb; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+  svg { width: 100%; height: 300px; display:block; }
+  .axis text { font-size: 11px; fill: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Затухающие и взрывающиеся градиенты</h1>
+  <p class="lead">Сигнал ошибки идёт от последнего символа назад и на каждом шаге умножается примерно на одно и то же число. Посмотрите, что остаётся от него через много шагов.</p>
+
+  <div class="controls">
+    <label>Множитель на каждом шаге: <b id="fval"></b>
+      <input id="factor" type="range" min="0.5" max="1.5" step="0.01" value="0.9">
+    </label>
+    <label>Сколько шагов назад: <b id="nval"></b>
+      <input id="steps" type="range" min="1" max="100" step="1" value="50">
+    </label>
+  </div>
+  <div class="presets">
+    <button data-f="0.9">0,9 — затухание</button>
+    <button data-f="1">1,0 — сигнал сохраняется</button>
+    <button data-f="1.1">1,1 — взрыв</button>
+  </div>
+
+  <div class="readout" id="readout"></div>
+  <svg id="chart" role="img" aria-label="Размер сигнала в зависимости от числа шагов назад"></svg>
+  <p class="note">Шкала по вертикали логарифмическая: каждая следующая линия — в 100 раз больше предыдущей. Столбик за краем графика — сигнал больше 10¹⁰ или меньше 10⁻¹⁰.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let W = 820; const H = 300, L = 52, R = 10, T = 10, B = 30;
+const MIN_EXP = -10, MAX_EXP = 10;
+
+function fmtNum(v, digits = 2) {
+  return v.toLocaleString('ru-RU', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+}
+const SUP = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+function fmtValue(v) {
+  if (v >= 0.001 && v < 10000) return v.toLocaleString('ru-RU', { maximumSignificantDigits: 3 });
+  const e = Math.floor(Math.log10(v));
+  const m = v / Math.pow(10, e);
+  return m.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '·10' + String(e).replace(/./g, c => SUP[c]);
+}
+
+function y(exp) { return T + (MAX_EXP - exp) / (MAX_EXP - MIN_EXP) * (H - T - B); }
+
+function draw() {
+  W = Math.max(280, $('chart').clientWidth);
+  $('chart').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const f = parseFloat($('factor').value), n = parseInt($('steps').value, 10);
+  $('fval').textContent = fmtNum(f);
+  $('nval').textContent = n;
+  const total = Math.pow(f, n);
+  const kind = f < 0.995 ? 'затух' : f > 1.005 ? 'взорвался' : 'сохранился';
+  const verdict = kind === 'затух'
+    ? 'Ранние символы почти не влияют на обучение: сеть не узнает, что они были важны.'
+    : kind === 'взорвался'
+      ? 'Шаг обучения получится огромным, и веса «улетят». Спасает обрезка градиента.'
+      : 'Идеальный случай: сигнал доходит до самых ранних символов без потерь.';
+  $('readout').innerHTML = `${fmtNum(f)}<sup>${n}</sup> = <b>${fmtValue(total)}</b>. ${verdict}`;
+
+  const parts = [];
+  parts.push('<g class="axis">');
+  for (let e = MIN_EXP; e <= MAX_EXP; e += 2) {
+    const yy = y(e);
+    parts.push(`<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="${e === 0 ? '#98a2b3' : '#eef0f3'}"/>`);
+    parts.push(`<text x="${L - 6}" y="${yy + 4}" text-anchor="end">10${String(e).replace(/./g, c => SUP[c])}</text>`);
+  }
+  parts.push(`<text x="${L}" y="${H - 8}">последний символ</text>`);
+  parts.push(`<text x="${W - R}" y="${H - 8}" text-anchor="end">${n} шагов назад</text>`);
+  parts.push('</g>');
+
+  const bw = (W - L - R) / (n + 1);
+  const color = f < 0.995 ? 'var(--blue)' : f > 1.005 ? 'var(--red)' : 'var(--green)';
+  for (let k = 0; k <= n; k++) {
+    const e = Math.max(MIN_EXP, Math.min(MAX_EXP, k * Math.log10(f)));
+    const y0 = y(MIN_EXP), y1 = y(e);
+    const x = L + k * bw;
+    parts.push(`<rect x="${x + bw * 0.12}" width="${Math.max(1, bw * 0.76)}" y="${Math.min(y0, y1)}" height="${Math.max(1, Math.abs(y1 - y0))}" fill="${color}"/>`);
+  }
+  $('chart').innerHTML = parts.join('');
+}
+
+$('factor').addEventListener('input', draw);
+$('steps').addEventListener('input', draw);
+document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => { $('factor').value = b.dataset.f; draw(); }));
+window.addEventListener('resize', draw);
+draw();
+</script>
+</body>
+</html>
