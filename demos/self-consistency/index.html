@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голосование ответов</title>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --ok: #2e8b57; --ok-bg: #d8f0e2; --accent: #e8710a;
+    --w1: #c0392b; --w2: #8e44ad; --w3: #2c6fbb; --w4: #a0522d; --w5: #5d6878;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 18px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 14px; }
+  .ctl label b { font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; }
+  .ctl .hint { font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; align-content: flex-start; }
+  .chip { width: 26px; height: 26px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; color: #fff; }
+  .tally { display: grid; align-content: start; grid-template-columns: 7.5em 1fr 3em; gap: 4px 8px; align-items: center; font-size: 14px; margin-top: 10px; }
+  .bar { height: 14px; border-radius: 4px; }
+  .verdict { margin-top: 8px; font-weight: 600; min-height: 4.4em; }
+  .verdict.ok { color: var(--ok); }
+  .verdict.bad { color: var(--w1); }
+  svg { width: 100%; height: auto; display: block; }
+  .axis { stroke: var(--line); }
+  .lbl { fill: var(--muted); font-size: 11px; }
+  .legend { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Спросить несколько раз и проголосовать</h1>
+<p class="sub">Модель решает задачу n раз независимо: каждая цепочка рассуждений верна с вероятностью p, а ошибочные ответы делятся между несколькими неверными вариантами. Побеждает ответ, который встретился чаще всех.</p>
+
+<div class="panel">
+  <h2>Настройки</h2>
+  <div class="controls">
+    <div class="ctl">
+      <label for="p">Вероятность верной цепочки p <b id="pv"></b></label>
+      <input id="p" type="range" min="0.05" max="0.95" step="0.05" value="0.6">
+    </div>
+    <div class="ctl">
+      <label for="k">Разных неверных ответов <b id="kv"></b></label>
+      <input id="k" type="range" min="1" max="5" step="1" value="1">
+      <div class="hint">1 — модель всегда ошибается одинаково</div>
+    </div>
+    <div class="ctl">
+      <label for="n">Сколько раз спрашиваем n <b id="nv"></b></label>
+      <input id="n" type="range" min="1" max="41" step="1" value="5">
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Один эксперимент</h2>
+  <div class="row"><button id="go" type="button">Спросить n раз</button></div>
+  <div class="chips" id="chips" style="margin-top:10px"></div>
+  <div class="tally" id="tally"></div>
+  <div class="verdict" id="verdict"></div>
+</div>
+
+<div class="panel">
+  <h2>Точность голосования в зависимости от n</h2>
+  <svg id="chart" viewBox="0 0 600 260" role="img" aria-label="График точности голосования"></svg>
+  <div class="legend">Точка — текущее n. Пунктир — точность одного ответа p. Ничьи решаются жребием. Кривая посчитана точно, по формулам теории вероятностей.</div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const WRONG = ['--w1', '--w2', '--w3', '--w4', '--w5'].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+  const OK = getComputedStyle(document.documentElement).getPropertyValue('--ok').trim();
+  const LABELS = ['42', '41', '24', '44', '12', '40'];  // index 0 is the right answer
+  let rng = mulberry32(1);
+  function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  const state = () => ({ p: +$('p').value, k: +$('k').value, n: +$('n').value });
+
+  function sample(p, k) {  // 0 = correct, 1..k = wrong variants, equally likely among themselves
+    return rng() < p ? 0 : 1 + Math.floor(rng() * k);
+  }
+  function vote(answers, k) {
+    const c = new Array(k + 1).fill(0);
+    answers.forEach(a => c[a]++);
+    const best = Math.max(...c);
+    const top = c.map((v, i) => v === best ? i : -1).filter(i => i >= 0);
+    return { counts: c, winner: top[Math.floor(rng() * top.length)], tie: top.length > 1 };
+  }
+  function runOnce() {
+    const { p, k, n } = state();
+    const a = []; for (let i = 0; i < n; i++) a.push(sample(p, k));
+    const chips = $('chips'); chips.innerHTML = '';
+    a.forEach(x => { const d = document.createElement('span'); d.className = 'chip';
+      d.style.background = x === 0 ? OK : WRONG[x - 1]; d.textContent = LABELS[x]; chips.appendChild(d); });
+    const v = vote(a, k);
+    const tally = $('tally'); tally.innerHTML = '';
+    for (let i = 0; i <= k; i++) {
+      const name = document.createElement('span'); name.textContent = (i === 0 ? '✓ ответ ' : '✗ ответ ') + LABELS[i];
+      const wrap = document.createElement('span'); const b = document.createElement('span'); b.className = 'bar';
+      b.style.display = 'block'; b.style.width = (100 * v.counts[i] / n) + '%'; b.style.background = i === 0 ? OK : WRONG[i - 1];
+      wrap.appendChild(b); const num = document.createElement('span'); num.textContent = v.counts[i];
+      tally.append(name, wrap, num);
+    }
+    const vd = $('verdict');
+    vd.className = 'verdict ' + (v.winner === 0 ? 'ok' : 'bad');
+    vd.textContent = (v.winner === 0 ? 'Голосование выбрало верный ответ ' : 'Голосование выбрало неверный ответ ') + LABELS[v.winner] + (v.tie ? ' (была ничья, решил жребий)' : '');
+  }
+
+  function reserve() {  // keep the layout from jumping: room for the largest n and k
+    const perRow = Math.max(1, Math.floor(($('chips').clientWidth + 4) / 30));
+    $('chips').style.minHeight = (Math.ceil(41 / perRow) * 30) + 'px';
+    $('tally').style.minHeight = (6 * 24) + 'px';
+  }
+
+  // Exact accuracy of plurality voting with random tie-breaking.
+  // c correct answers ~ Binomial(n, p); the other m = n - c spread uniformly over k wrong variants.
+  // DP over the wrong variants tracks (answers used, max count, how many variants share the max).
+  const FACT = [1]; for (let i = 1; i <= 60; i++) FACT.push(FACT[i - 1] * i);
+  const binom = (n, r) => FACT[n] / (FACT[r] * FACT[n - r]);
+  function winGivenWrong(c, m, k) {
+    let dp = new Map([['0,0,0', 1]]);
+    for (let j = 0; j < k; j++) {
+      const next = new Map();
+      for (const [key, w] of dp) {
+        const [s, mx, cnt] = key.split(',').map(Number);
+        for (let x = 0; s + x <= m; x++) {
+          const nmx = Math.max(mx, x), ncnt = x > mx ? 1 : (x === mx ? cnt + 1 : cnt);
+          const nk = (s + x) + ',' + nmx + ',' + ncnt;
+          next.set(nk, (next.get(nk) || 0) + w / FACT[x]);
+        }
+      }
+      dp = next;
+    }
+    let pr = 0;
+    for (const [key, w] of dp) {
+      const [s, mx, cnt] = key.split(',').map(Number);
+      if (s !== m) continue;
+      const prob = w * FACT[m] / Math.pow(k, m);
+      if (mx < c) pr += prob; else if (mx === c && c > 0) pr += prob / (cnt + 1);
+    }
+    return pr;
+  }
+  function exactAccuracy(p, k, n) {
+    let acc = 0;
+    for (let c = 0; c <= n; c++) acc += binom(n, c) * Math.pow(p, c) * Math.pow(1 - p, n - c) * winGivenWrong(c, n - c, k);
+    return acc;
+  }
+  let curve = [];
+  function recompute() {
+    const { p, k } = state();
+    curve = []; for (let n = 1; n <= 41; n++) curve.push(exactAccuracy(p, k, n));
+  }
+  function draw() {
+    const { p, n } = state();
+    const W = Math.round(Math.max(320, Math.min(600, $('chart').clientWidth || 600))), H = 260, L = 40, R = 12, T = 12, B = 30;
+    $('chart').setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const x = i => L + (i - 1) / 40 * (W - L - R), y = v => T + (1 - v) * (H - T - B);
+    let s = '';
+    for (let v = 0; v <= 1.0001; v += 0.25) s += `<line class="axis" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 100)}%</text>`;
+    (W < 450 ? [1, 10, 20, 30, 41] : [1, 5, 10, 15, 20, 25, 30, 35, 41]).forEach(i => s += `<text class="lbl" x="${x(i)}" y="${H - 10}" text-anchor="middle">${i}</text>`);
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="#5d6878" stroke-dasharray="5 4"/>`;
+    s += `<polyline fill="none" stroke="${OK}" stroke-width="2.5" points="${curve.map((v, i) => x(i + 1) + ',' + y(v)).join(' ')}"/>`;
+    s += `<circle cx="${x(n)}" cy="${y(curve[n - 1])}" r="6" fill="#e8710a"/>`;
+    s += `<text x="${Math.min(x(n) + 8, W - 60)}" y="${Math.max(y(curve[n - 1]) - 10, 22)}" font-size="13" font-weight="700" fill="#1d2430">${(curve[n - 1] * 100).toFixed(1)}%</text>`;
+    $('chart').innerHTML = s;
+  }
+  function labels() { const { p, k, n } = state(); $('pv').textContent = p.toFixed(2); $('kv').textContent = k; $('nv').textContent = n; }
+
+  ['p', 'k'].forEach(id => $(id).addEventListener('input', () => { labels(); recompute(); draw(); runOnce(); }));
+  $('n').addEventListener('input', () => { labels(); draw(); runOnce(); });
+  $('go').addEventListener('click', runOnce);
+  window.addEventListener('resize', () => { reserve(); draw(); });
+  labels(); reserve(); recompute(); draw(); runOnce();
+})();
+</script>
+</body>
+</html>
