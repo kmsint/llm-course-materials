@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Слова как векторы</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --card:#f5f6f8; --bar:#cfdcf7; --warn:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:var(--bg); }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .tab { font:inherit; padding:8px 14px; border:1px solid var(--accent); border-radius:8px; background:#fff; color:var(--accent); cursor:pointer; }
+  .tab[aria-selected="true"] { background:var(--accent); color:#fff; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  input[type=text] { font:inherit; padding:7px 10px; border:1px solid #c8c8cc; border-radius:8px; width:9.5em; min-width:0; }
+  .op { font-weight:700; color:var(--muted); }
+  button.go { font:inherit; padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+  .chip { font:inherit; font-size:14px; padding:4px 10px; border:0; border-radius:14px; background:var(--card); cursor:pointer; }
+  label.check { font-size:15px; display:flex; gap:6px; align-items:center; }
+  .status { min-height:3em; color:var(--muted); font-size:14px; margin:0 0 6px; }
+  .status.err { color:var(--warn); }
+  ol { list-style:none; margin:0; padding:0; background:var(--card); border-radius:10px; padding:8px; }
+  li { display:grid; grid-template-columns:1.6em minmax(6em,10em) 1fr 3.2em; gap:8px; align-items:center; height:30px; }
+  li .n { color:var(--muted); font-size:13px; text-align:right; }
+  li .w { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  li .w.q { color:var(--warn); }
+  li .b { height:12px; background:var(--bar); border-radius:6px; }
+  li .s { font-variant-numeric:tabular-nums; font-size:14px; text-align:right; }
+  .note { color:var(--muted); font-size:13px; margin-top:10px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="tabs" role="tablist">
+  <button class="tab" role="tab" id="t-near" aria-selected="true" type="button">Соседи слова</button>
+  <button class="tab" role="tab" id="t-anal" aria-selected="false" type="button">Аналогия</button>
+</div>
+
+<div id="panels">
+<section id="p-near">
+  <div class="row">
+    <input type="text" id="w" value="скука" aria-label="Слово" autocomplete="off">
+    <button class="go" id="go-near" type="button">Найти соседей</button>
+  </div>
+  <div class="chips" id="c-near"></div>
+</section>
+
+<section id="p-anal" hidden>
+  <div class="row">
+    <input type="text" id="a" value="король" aria-label="Слово A" autocomplete="off">
+    <span class="op">−</span>
+    <input type="text" id="b" value="мужчина" aria-label="Слово B" autocomplete="off">
+    <span class="op">+</span>
+    <input type="text" id="c" value="женщина" aria-label="Слово C" autocomplete="off">
+    <button class="go" id="go-anal" type="button">Посчитать</button>
+  </div>
+  <div class="row">
+    <label class="check"><input type="checkbox" id="excl" checked> Не показывать в ответе слова из вопроса</label>
+  </div>
+  <div class="chips" id="c-anal"></div>
+</section>
+</div>
+
+<p class="status" id="status" aria-live="polite">Загружаю векторы…</p>
+<ol id="out"></ol>
+<p class="note">Около 7800 слов: все слова «Евгения Онегина» и полторы сотни слов для экспериментов с аналогиями. Векторы — <a href="https://github.com/natasha/navec">navec</a> (проект Natasha, лицензия MIT): 300 чисел на слово, обучены на 12 миллиардах слов художественной литературы. Близость — косинус угла между векторами: 1 — смотрят в одну сторону, 0 — перпендикулярны. <span style="color:var(--warn)">Красным</span> отмечены слова из самого вопроса.</p>
+
+<script>
+const K = 10;
+let words = [], index = new Map(), vec = null, dim = 0;
+
+const $ = id => document.getElementById(id);
+const out = $("out"), status = $("status");
+
+// Reserve the result list height up front so the page does not jump.
+for (let i = 0; i < K; i++) {
+  const li = document.createElement("li");
+  li.innerHTML = '<span class="n"></span><span class="w"></span><span class="b" style="width:0"></span><span class="s"></span>';
+  out.appendChild(li);
+}
+
+function norm(w) { return w.trim().toLowerCase(); }
+
+function vectorOf(w) {
+  const i = index.get(w);
+  if (i === undefined) return null;
+  const v = new Float32Array(dim);
+  for (let j = 0; j < dim; j++) v[j] = vec[i * dim + j] / 127;
+  return v;
+}
+
+function nearest(v, exclude) {
+  // v need not be normalised: divide by its length so scores are cosines.
+  let len = 0; for (let j = 0; j < dim; j++) len += v[j] * v[j];
+  len = Math.sqrt(len) || 1;
+  const best = [];
+  for (let i = 0; i < words.length; i++) {
+    if (exclude.has(words[i])) continue;
+    let s = 0; const o = i * dim;
+    for (let j = 0; j < dim; j++) s += vec[o + j] * v[j];
+    s = s / 127 / len;
+    if (best.length < K || s > best[best.length - 1][1]) {
+      best.push([words[i], s]);
+      best.sort((x, y) => y[1] - x[1]);
+      if (best.length > K) best.pop();
+    }
+  }
+  return best;
+}
+
+function show(list, question) {
+  const items = out.children;
+  for (let i = 0; i < K; i++) {
+    const [w, s] = list[i] || ["", 0];
+    const li = items[i];
+    li.children[0].textContent = list[i] ? i + 1 : "";
+    li.children[1].textContent = w;
+    li.children[1].className = "w" + (question.has(w) ? " q" : "");
+    li.children[2].style.width = list[i] ? Math.max(0, s) * 100 + "%" : "0";
+    li.children[3].textContent = list[i] ? s.toFixed(2).replace(".", ",") : "";
+  }
+}
+
+function missing(ws) {
+  const bad = ws.filter(w => !index.has(w));
+  if (bad.length) {
+    status.className = "status err";
+    status.textContent = "Нет в словаре демки: " + bad.join(", ") + ". Попробуйте другую форму слова или слово из «Онегина».";
+    show([], new Set());
+    return true;
+  }
+  return false;
+}
+
+function runNear() {
+  const w = norm($("w").value);
+  if (missing([w])) return;
+  status.className = "status";
+  status.textContent = "Ближайшие к «" + w + "»:";
+  show(nearest(vectorOf(w), new Set([w])), new Set([w]));
+}
+
+function runAnal() {
+  const a = norm($("a").value), b = norm($("b").value), c = norm($("c").value);
+  if (missing([a, b, c])) return;
+  const va = vectorOf(a), vb = vectorOf(b), vc = vectorOf(c);
+  const v = new Float32Array(dim);
+  for (let j = 0; j < dim; j++) v[j] = va[j] - vb[j] + vc[j];
+  const q = new Set([a, b, c]);
+  const excl = $("excl").checked;
+  status.className = "status";
+  status.textContent = "Ближайшие к вектору «" + a + "» − «" + b + "» + «" + c + "»" + (excl ? " (слова вопроса исключены):" : " (без исключений):");
+  show(nearest(v, excl ? q : new Set()), q);
+}
+
+function chip(box, label, fn) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "chip"; b.textContent = label;
+  b.onclick = fn; box.appendChild(b);
+}
+["скука", "кот", "татьяна", "бал", "пушкин", "зелёный", "любовь", "онегин"].forEach(w =>
+  chip($("c-near"), w, () => { $("w").value = w; runNear(); }));
+[["король", "мужчина", "женщина"], ["париж", "франция", "германия"], ["брат", "мужчина", "женщина"],
+ ["читать", "читал", "писал"], ["хороший", "лучше", "плохой"]].forEach(([a, b, c]) =>
+  chip($("c-anal"), a + " − " + b + " + " + c, () => { $("a").value = a; $("b").value = b; $("c").value = c; runAnal(); }));
+
+function select(tab) {
+  const near = tab === "near";
+  $("t-near").setAttribute("aria-selected", near); $("t-anal").setAttribute("aria-selected", !near);
+  $("p-near").hidden = !near; $("p-anal").hidden = near;
+  if (vec) (near ? runNear : runAnal)();
+}
+// Both panels get the height of the taller one, so switching tabs does not move the results.
+function reservePanels() {
+  const panels = $("panels"), near = $("p-near"), anal = $("p-anal");
+  const wasNear = !near.hidden;
+  panels.style.minHeight = "";
+  near.hidden = false; anal.hidden = true; const h1 = Math.ceil(panels.getBoundingClientRect().height);
+  near.hidden = true; anal.hidden = false; const h2 = Math.ceil(panels.getBoundingClientRect().height);
+  near.hidden = !wasNear; anal.hidden = wasNear;
+  panels.style.minHeight = Math.max(h1, h2) + "px";
+}
+reservePanels();
+window.addEventListener("resize", reservePanels);
+$("t-near").onclick = () => select("near");
+$("t-anal").onclick = () => select("anal");
+$("go-near").onclick = runNear;
+$("go-anal").onclick = runAnal;
+$("excl").onchange = runAnal;
+["w"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") runNear(); }));
+["a", "b", "c"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") runAnal(); }));
+
+Promise.all([
+  fetch("words.json").then(r => r.json()),
+  fetch("vectors.bin").then(r => r.arrayBuffer()),
+]).then(([meta, buf]) => {
+  words = meta.words; dim = meta.dim; vec = new Int8Array(buf);
+  words.forEach((w, i) => index.set(w, i));
+  runNear();
+}).catch(() => {
+  status.className = "status err";
+  status.textContent = "Не удалось загрузить векторы. Обновите страницу.";
+});
+</script>
+</body>
+</html>
