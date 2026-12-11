@@ -1,4 +1,4 @@
-"""Schematic of four ways to split training across GPUs (lesson 8.5): data parallel, ZeRO-3/FSDP, tensor, pipeline.
+"""Schematic of four ways to split training across GPUs (lesson 9.5): data parallel, ZeRO-3/FSDP, tensor, pipeline.
 
 Four GPUs, a model of four layers. Each panel shows what every GPU stores (coloured parts of a layer)
 and which part of the batch it processes.
