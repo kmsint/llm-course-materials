@@ -24,6 +24,15 @@
   .stat b { display:block; font-size:22px; }
   .stat span { color:var(--muted); font-size:13px; }
   .legend { color:var(--muted); font-size:13px; margin-top:8px; }
+  /* The embed height is a fixed iframe attribute in the Stepik step (scripts are stripped, no auto-resize),
+     so the total height must stay small on phones: shorter text box, three stat cards in one row. */
+  @media (max-width:640px) {
+    pre { height:11em; }
+    .stats { grid-template-columns:repeat(3,1fr); gap:6px; }
+    .stat { padding:6px 8px; }
+    .stat b { font-size:18px; }
+    .stat span { font-size:11px; line-height:1.25; display:block; }
+  }
 </style>
 </head>
 <body>
