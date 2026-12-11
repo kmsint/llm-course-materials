@@ -1,4 +1,4 @@
-"""Four schematic loss curves for the matching quiz of lesson 7.4 (synthetic, not real runs).
+"""Four schematic loss curves for the matching quiz of lesson 8.4 (synthetic, not real runs).
 
 Run: uv run --no-project --with matplotlib --with numpy python figures/07-loss-curves.py OUT.png
 """

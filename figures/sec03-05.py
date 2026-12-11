@@ -1,8 +1,8 @@
-"""Figures for sections 3-5 of the course (RNN, LSTM, attention, transformer).
+"""Figures for sections 4-6 of the course (RNN, LSTM, attention, transformer).
 
 Usage: python figures/sec03-05.py OUT_DIR
 Writes PNG files named after the course steps that embed them. Student-facing labels are Russian.
-The attention heatmap uses the same hand-set matrices as notebooks/04-attention.ipynb (section 4),
+The attention heatmap uses the same hand-set matrices as notebooks/04-attention.ipynb (section 5),
 so the numbers in the figure match what the notebook prints.
 """
 import sys
