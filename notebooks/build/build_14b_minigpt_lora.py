@@ -41,7 +41,7 @@ print(f"Сказки: обучение {len(tales_train):,} символов, п
 Сначала посмотрим, как модель с «Онегина» справляется со сказкой, которую никогда не видела.
 """),
 ("code", """
-def report(title):
+def report(title: str) -> None:
     print(f"{title}: perplexity на «Золотом петушке» {minigpt.perplexity(model, tales_test):.2f}, "
           f"на 8-й главе «Онегина» {minigpt.perplexity(model, onegin_test):.2f}")
 
@@ -55,13 +55,13 @@ print(minigpt.generate(model, tok, "три девицы под окном\\n", n
 """),
 ("code", """
 class LoRA(nn.Module):
-    def __init__(self, base, r=4, alpha=8):
+    def __init__(self, base: nn.Linear, r: int = 4, alpha: int = 8) -> None:
         super().__init__()
         self.base, self.scale = base, alpha / r
         self.A = nn.Parameter(torch.randn(r, base.in_features, device=base.weight.device) / math.sqrt(base.in_features))
         self.B = nn.Parameter(torch.zeros(base.out_features, r, device=base.weight.device))
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.base(x) + (x @ self.A.T @ self.B.T) * self.scale
 """),
 ("md", """
@@ -73,26 +73,26 @@ class LoRA(nn.Module):
 """),
 ("code", """
 # ↓↓↓ вставьте сюда свою функцию lora_params (вместо этой заготовки) ↓↓↓
-def lora_params(shapes, r):
+def lora_params(shapes: list[tuple[int, int]], r: int) -> int:
     \"\"\"Обучаемых параметров у LoRA ранга r на матрицах с размерами shapes: список пар (d_in, d_out).\"\"\"
     raise NotImplementedError
 """),
 ("code", """
 # @title Наш вариант (раскройте, если не хотите писать сами)
-def _our_lora_params(shapes, r):
+def _our_lora_params(shapes: list[tuple[int, int]], r: int) -> int:
     return sum(r * (d_in + d_out) for d_in, d_out in shapes)
 
-def _same_number(x, y):
+def _same_number(x: float, y: float) -> bool:
     try:
         return abs(x - y) < 1e-6
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
     mine = globals().get(name)
     if mine is None:

@@ -30,22 +30,22 @@ import torch.nn.functional as F
 SGD и импульс напишем сами — это по несколько строк. А вот шаг Adam — самую важную из трёх функций — напишете вы: в отдельной ячейке ниже.
 """),
 ("code", """
-def grad(p):
+def grad(p: np.ndarray) -> np.ndarray:
     x, y = p
     return np.array([x, 100 * y])
 
-def f(p):
+def f(p: np.ndarray) -> float:
     x, y = p
     return 0.5 * x**2 + 50 * y**2
 
-def sgd(p, lr=0.018, steps=60):
+def sgd(p: np.ndarray, lr: float = 0.018, steps: int = 60) -> np.ndarray:
     path = [p.copy()]
     for _ in range(steps):
         p = p - lr * grad(p)
         path.append(p.copy())
     return np.array(path)
 
-def momentum(p, lr=0.005, beta=0.9, steps=60):
+def momentum(p: np.ndarray, lr: float = 0.005, beta: float = 0.9, steps: int = 60) -> np.ndarray:
     v = np.zeros(2)
     path = [p.copy()]
     for _ in range(steps):
@@ -63,9 +63,10 @@ def momentum(p, lr=0.005, beta=0.9, steps=60):
 """),
 ("code", """
 import math   # импорты оставьте
+Vector = list[float]   # псевдоним типа оставьте
 
 # ↓↓↓ вставьте сюда свою функцию adam_step (вместо этой заготовки) ↓↓↓
-def adam_step(theta, grad, m, v, t, lr=1e-3, beta1=0.9, beta2=0.999, eps=1e-8):
+def adam_step(theta: Vector, grad: Vector, m: Vector, v: Vector, t: int, lr: float = 1e-3, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8) -> tuple[Vector, Vector, Vector]:
     \"\"\"Один шаг Adam с поправкой на смещение. Вернуть (theta, m, v).\"\"\"
     raise NotImplementedError
 """),
@@ -73,7 +74,7 @@ def adam_step(theta, grad, m, v, t, lr=1e-3, beta1=0.9, beta2=0.999, eps=1e-8):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_adam_step(theta, grad, m, v, t, lr=1e-3, beta1=0.9, beta2=0.999, eps=1e-8):
+def _our_adam_step(theta: Vector, grad: Vector, m: Vector, v: Vector, t: int, lr: float = 1e-3, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8) -> tuple[Vector, Vector, Vector]:
     new_theta, new_m, new_v = [], [], []
     for p, g, m_i, v_i in zip(theta, grad, m, v):
         m_i = beta1 * m_i + (1 - beta1) * g
@@ -85,17 +86,17 @@ def _our_adam_step(theta, grad, m, v, t, lr=1e-3, beta1=0.9, beta2=0.999, eps=1e
         new_v.append(v_i)
     return new_theta, new_m, new_v
 
-def _same_adam(x, y):
+def _same_adam(x: tuple[Vector, Vector, Vector], y: tuple[Vector, Vector, Vector]) -> bool:
     try:
         return all(len(a) == len(b) and all(abs(p - q) < 1e-6 for p, q in zip(a, b)) for a, b in zip(x, y)) and len(x) == len(y)
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
     mine = globals().get(name)
     if mine is None:
@@ -136,7 +137,7 @@ _choose('adam_step', _our_adam_step, [
 Теперь пустим `adam_step` по оврагу: параметры $(x, y)$ — это `theta`, а `m` и `v` переходят от шага к шагу.
 """),
 ("code", """
-def adam(p, lr=0.5, b1=0.9, b2=0.999, eps=1e-8, steps=60):
+def adam(p: np.ndarray, lr: float = 0.5, b1: float = 0.9, b2: float = 0.999, eps: float = 1e-8, steps: int = 60) -> np.ndarray:
     theta, m, v = [float(a) for a in p], [0.0, 0.0], [0.0, 0.0]
     path = [p.copy()]
     for t in range(1, steps + 1):
@@ -197,7 +198,7 @@ print(f"Кросс-энтропия посчитанной биграммной 
 Теперь функция обучения. На каждом шаге берём 2048 случайных пар из текста — это **батч**.
 """),
 ("code", """
-def train(opt_name, lr, steps=300, schedule=None, seed=0):
+def train(opt_name: str, lr: float, steps: int = 300, schedule=None, seed: int = 0) -> tuple[list[float], list[float], float]:
     g = torch.Generator().manual_seed(seed)
     W = torch.zeros(V, V, requires_grad=True)     # 7056 параметров, в начале все вероятности равны
     make = {
@@ -233,7 +234,7 @@ def train(opt_name, lr, steps=300, schedule=None, seed=0):
         final = F.cross_entropy(W[xs_tr], ys_tr).item()
     return losses, lrs, final
 
-def plot(runs, title):
+def plot(runs: dict, title: str) -> None:
     plt.figure(figsize=(9, 4))
     for label, (losses, _, final) in runs.items():
         plt.plot(losses, label=f"{label}: итог {final:.3f}")
@@ -283,13 +284,13 @@ plot(runs, "Один оптимизатор, разный шаг")
 ("code", """
 WARMUP = 0.05
 
-def cosine(step, total):
+def cosine(step: int, total: int) -> float:
     if step < WARMUP * total:
         return step / (WARMUP * total)
     progress = (step - WARMUP * total) / (total * (1 - WARMUP))
     return 0.5 * (1 + math.cos(math.pi * progress))
 
-def wsd(step, total, decay=0.2):
+def wsd(step: int, total: int, decay: float = 0.2) -> float:
     if step < WARMUP * total:
         return step / (WARMUP * total)
     if step < (1 - decay) * total:

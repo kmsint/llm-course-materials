@@ -30,7 +30,7 @@ d, n_experts, k = 8, 4, 2          # размер вектора токена, �
 experts = [(rng.normal(size=(d, 16)) / d**0.5, rng.normal(size=(16, d)) / 4) for _ in range(n_experts)]
 W_g = rng.normal(size=(d, n_experts)) / d**0.5   # роутер
 
-def expert_forward(e, x):
+def expert_forward(e: int, x: np.ndarray) -> np.ndarray:
     W1, W2 = experts[e]
     return np.maximum(x @ W1, 0) @ W2
 """),
@@ -43,9 +43,10 @@ def expert_forward(e, x):
 """),
 ("code", """
 import math   # импорты оставьте
+Vector = list[float]   # псевдоним типа оставьте
 
 # ↓↓↓ вставьте сюда свою функцию route (вместо этой заготовки) ↓↓↓
-def route(logits, k):
+def route(logits: Vector, k: int) -> Vector:
     \"\"\"Веса экспертов: softmax по top-k оценкам, остальным 0.\"\"\"
     raise NotImplementedError
 """),
@@ -53,24 +54,24 @@ def route(logits, k):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_route(logits, k):
+def _our_route(logits: Vector, k: int) -> Vector:
     chosen = sorted(range(len(logits)), key=lambda i: -logits[i])[:k]
     m = max(logits[i] for i in chosen)
     exps = {i: math.exp(logits[i] - m) for i in chosen}
     total = sum(exps.values())
     return [exps[i] / total if i in exps else 0.0 for i in range(len(logits))]
 
-def _same_weights(x, y):
+def _same_weights(x: Vector, y: Vector) -> bool:
     try:
         return len(x) == len(y) and all(abs(a - b) < 1e-6 for a, b in zip(x, y))
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
     mine = globals().get(name)
     if mine is None:
@@ -105,7 +106,7 @@ def _choose(name, ours, cases, same):
 _choose('route', _our_route, [([2.0, 1.0, 0.5, -1.0], 2), ([0.3, -0.1, 2.2, 1.9, 0.0, 2.2], 2), ([1000.0, 999.0, 0.0], 2)], _same_weights)
 """),
 ("code", """
-def moe_forward(x, verbose=False):
+def moe_forward(x: np.ndarray, verbose: bool = False) -> tuple[np.ndarray, list[int]]:
     logits = x @ W_g                          # одна оценка на эксперта
     weights = route(logits.tolist(), k)       # веса всех экспертов; у невыбранных ровно 0
     top = sorted((e for e in range(n_experts) if weights[e] > 0), key=lambda e: -weights[e])   # выбранные
@@ -144,7 +145,7 @@ torch.set_num_threads(2)
 
 D, E, K, CLOUDS = 16, 8, 1, 8
 
-def make_data(n, g):
+def make_data(n: int, g: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
     centers = torch.randn(CLOUDS, D, generator=g)
     rules = torch.randn(CLOUDS, D, D, generator=g) / D**0.5
     c = torch.randint(0, CLOUDS, (n,), generator=g)
@@ -156,13 +157,13 @@ X, Y = make_data(24000, torch.Generator().manual_seed(1))
 x_train, y_train, x_test, y_test = X[:20000], Y[:20000], X[20000:], Y[20000:]
 
 class MoE(nn.Module):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.router = nn.Linear(D, E, bias=False)
         self.experts = nn.ModuleList([nn.Sequential(nn.Linear(D, 32), nn.ReLU(), nn.Linear(32, D)) for _ in range(E)])
         self.bias = torch.zeros(E)      # смещение для балансировки без лосса; градиентом не учится
 
-    def forward(self, x, use_bias=False):
+    def forward(self, x: torch.Tensor, use_bias: bool = False) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         p = torch.softmax(self.router(x), dim=-1)            # вероятность каждого эксперта
         choice = p + (self.bias if use_bias else 0)          # смещение влияет только на выбор
         idx = choice.topk(K, dim=-1).indices                 # номера выбранных экспертов
@@ -176,7 +177,7 @@ class MoE(nn.Module):
         load = torch.stack([(idx == e).any(-1).float().mean() for e in range(E)]) / K
         return out, load, p.mean(0)
 
-def train(mode, seed, steps=1500, alpha=0.01, rate=0.001):
+def train(mode: str, seed: int, steps: int = 1500, alpha: float = 0.01, rate: float = 0.001) -> tuple[float, torch.Tensor]:
     \"\"\"mode: 'нет' — без балансировки, 'лосс' — вспомогательный лосс, 'смещение' — без лосса.\"\"\"
     torch.manual_seed(seed)
     model = MoE()

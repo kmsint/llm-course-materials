@@ -91,9 +91,11 @@ print("токенов в контексте:", len(tok(prompt).input_ids))
 """),
 ("code", r'''
 import json   # импорты оставьте
+ToolCall = dict[str, str]   # псевдонимы типов оставьте
+Message = dict[str, str]
 
 # ↓↓↓ вставьте сюда свою функцию run_tool_calls (вместо этой заготовки) ↓↓↓
-def run_tool_calls(tool_calls, tools):
+def run_tool_calls(tool_calls: list[ToolCall], tools: dict) -> list[Message]:
     """Исполнить вызовы и вернуть сообщения role=tool, по одному на вызов."""
     raise NotImplementedError
 '''),
@@ -101,7 +103,7 @@ def run_tool_calls(tool_calls, tools):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 import json
 
-def _our_run_tool_calls(tool_calls, tools):
+def _our_run_tool_calls(tool_calls: list[ToolCall], tools: dict) -> list[Message]:
     messages = []
     for call in tool_calls:
         name = call["name"]
@@ -120,14 +122,14 @@ def _our_run_tool_calls(tool_calls, tools):
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
     return messages
 
-def _same_messages(x, y):
+def _same_messages(x: list[Message], y: list[Message]) -> bool:
     return x == y
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
     mine = globals().get(name)
     if mine is None:
@@ -168,14 +170,14 @@ _cases = [
 _choose('run_tool_calls', _our_run_tool_calls, _cases, _same_messages)
 '''),
 ("code", """
-def generate(messages, max_new_tokens=200):
+def generate(messages: list[dict[str, str]], max_new_tokens: int = 200) -> tuple[str, int]:
     prompt = tok.apply_chat_template(messages, tools=list(TOOLS.values()), add_generation_prompt=True, tokenize=False)
     ids = tok(prompt, return_tensors="pt").input_ids.to(device)
     out = model.generate(ids, max_new_tokens=max_new_tokens, do_sample=False)
     return tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True), ids.shape[1]
 
 
-def run_agent(task, system=None, max_steps=6):
+def run_agent(task: str, system: str | None = None, max_steps: int = 6) -> list[dict[str, str]]:
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": task}]
     total_input = 0
     for step in range(1, max_steps + 1):

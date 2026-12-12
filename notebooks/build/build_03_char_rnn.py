@@ -58,16 +58,18 @@ $$h_t = \\tanh(W_x x_t + W_h h_{t-1} + b)$$
 
 Напишите её сами — это задача «прочитать последовательность рекуррентной сетью» ([урок, шаг 3](https://stepik.org/lesson/2777839/step/3?unit=2819096) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.'''),
     code('''import math   # импорты оставьте
+Vector = list[float]   # псевдонимы типов оставьте
+Matrix = list[list[float]]
 
 # ↓↓↓ вставьте сюда свою функцию rnn (вместо этой заготовки) ↓↓↓
-def rnn(Wx, Wh, b, xs):
+def rnn(Wx: Matrix, Wh: Matrix, b: Vector, xs: Matrix) -> Vector:
     """Последнее скрытое состояние после чтения всех векторов xs."""
     raise NotImplementedError
 '''),
     code('''# @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_rnn(Wx, Wh, b, xs):
+def _our_rnn(Wx: Matrix, Wh: Matrix, b: Vector, xs: Matrix) -> Vector:
     h = [0.0] * len(b)                       # пустая записная книжка
     for x in xs:
         h = [
@@ -80,17 +82,17 @@ def _our_rnn(Wx, Wh, b, xs):
         ]
     return h
 
-def _same_vector(x, y):
+def _same_vector(x: Vector, y: Vector) -> bool:
     try:
         return len(x) == len(y) and all(abs(a - c) < 1e-9 for a, c in zip(x, y))
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
     mine = globals().get(name)
     if mine is None:
@@ -140,18 +142,18 @@ for k in range(1, len(word) + 1):  # состояние после k-й букв
 
 PyTorch уже умеет делать этот цикл быстро: `nn.RNN`. Вокруг него — те же детали, что у модели Бенджио: эмбеддинги на входе и линейный слой с softmax на выходе. Параметр `kind` пригодится в конце, когда мы заменим простую ячейку на LSTM."""),
     code("""class CharRNN(nn.Module):
-    def __init__(self, kind="rnn", emb=64, hidden=128):
+    def __init__(self, kind: str = "rnn", emb: int = 64, hidden: int = 128) -> None:
         super().__init__()
         self.emb = nn.Embedding(V, emb)
         cell = {"rnn": nn.RNN, "lstm": nn.LSTM}[kind]
         self.rnn = cell(emb, hidden, batch_first=True)
         self.out = nn.Linear(hidden, V)
 
-    def forward(self, ids, state=None):
+    def forward(self, ids: torch.Tensor, state: object = None) -> tuple[torch.Tensor, object]:
         h, state = self.rnn(self.emb(ids), state)
         return self.out(h), state   # оценки следующего символа на каждой позиции
 
-def count_params(m):
+def count_params(m: nn.Module) -> int:
     return sum(p.numel() for p in m.parameters())
 
 model = CharRNN("rnn")
@@ -167,14 +169,14 @@ print("Всего параметров:", count_params(model))"""),
 Две новые детали:
 - **Adam** — улучшенный градиентный спуск, подробно о нём в разделе 8;
 - **обрезка градиента** (`clip_grad_norm_`) — защита от взрывающихся градиентов из урока 4.3."""),
-    code("""def batches(ids, batch=32, seq=64):
+    code("""def batches(ids: torch.Tensor, batch: int = 32, seq: int = 64) -> tuple[torch.Tensor, torch.Tensor]:
     starts = torch.randint(0, len(ids) - seq - 1, (batch,))
     x = torch.stack([ids[s:s + seq] for s in starts])
     y = torch.stack([ids[s + 1:s + seq + 1] for s in starts])
     return x, y
 
 @torch.no_grad()
-def test_perplexity(model, seq=64):
+def test_perplexity(model: nn.Module, seq: int = 64) -> float:
     # Читаем главу 8 подряд, передавая состояние из куска в кусок.
     model.eval()
     state, total, n = None, 0.0, 0
@@ -188,7 +190,7 @@ def test_perplexity(model, seq=64):
     model.train()
     return math.exp(total / n)
 
-def train(model, steps=1500, lr=3e-3):
+def train(model: nn.Module, steps: int = 1500, lr: float = 3e-3) -> None:
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     t0 = time.time()
     for step in range(1, steps + 1):
@@ -223,7 +225,7 @@ print("Функция rnn и nn.RNN дали одно и то же состоя�
 
 Даём сети начало и дальше, как в демке из урока 1.2, на каждом шаге выбираем следующий символ по вероятностям и подаём его обратно. Только теперь сеть не перечитывает весь текст — она обновляет своё состояние."""),
     code("""@torch.no_grad()
-def generate(model, start="мой дядя ", n=300, seed=0):
+def generate(model: nn.Module, start: str = "мой дядя ", n: int = 300, seed: int = 0) -> str:
     g = torch.Generator().manual_seed(seed)
     model.eval()
     ids = torch.tensor([[stoi[c] for c in start]])
