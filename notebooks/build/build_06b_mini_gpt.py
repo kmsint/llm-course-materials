@@ -65,6 +65,73 @@ print(f"Биграммы: perplexity на 8-й главе = {math.exp(nll):.2f}"
 Всё как в разделе 6: эмбеддинги токенов и позиций → несколько блоков «внимание + полносвязный слой» с остаточными связями и LayerNorm → линейный слой в размер словаря. Причинная маска не даёт токену смотреть в будущее.
 
 LayerNorm стоит **перед** вниманием и перед FFN, как в GPT-2 (почему так лучше — в разделе 10). Матрица выходного слоя — та же, что у эмбеддингов: этот трюк называется *связыванием весов* и экономит параметры, так сделано и в GPT-2.
+
+### Ваша функция
+
+Главная деталь, которая превращает трансформер в GPT, — **причинная маска**: таблица «какой токен на какой может смотреть». Без неё токен увидел бы то самое «следующее» слово, которое должен предсказать, и модель научилась бы просто списывать. Поэтому главная функция этого ноутбука — `causal_mask(T)`: таблица $T \\times T$ из `True`/`False`, где `True` в клетке `[i][j]` значит «токен `i` может смотреть на токен `j`». Каждый слой внимания ниже берёт маску из неё.
+
+Напишите её сами — это задача «причинная маска» ([урок, шаг 2](https://stepik.org/lesson/2777857/step/2?unit=2819114) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+("code", """
+# ↓↓↓ вставьте сюда свою функцию causal_mask (вместо этой заготовки) ↓↓↓
+def causal_mask(T):
+    \"\"\"mask[i][j] — может ли токен i смотреть на токен j (True — может).\"\"\"
+    raise NotImplementedError
+"""),
+("code", """
+# @title Наш вариант (раскройте, если не хотите писать сами)
+def _our_causal_mask(T):
+    # токен i видит себя и всех левее: j <= i
+    return [[j <= i for j in range(T)] for i in range(T)]
+
+def _same_mask(x, y):
+    try:
+        return [[bool(v) for v in row] for row in x] == [[bool(v) for v in row] for row in y]
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('causal_mask', _our_causal_mask, [(1,), (3,), (4,)], _same_mask)
+"""),
+("code", """
+# так выглядит маска для 5 токенов: строка — кто смотрит, столбец — на кого
+for row in causal_mask(5):
+    print("".join("█" if v else "·" for v in row))
 """),
 ("code", """
 cfg = dict(n_layer=3, n_head=4, n_embd=96, block=64, batch=32, lr=3e-3, dropout=0.1)
@@ -80,7 +147,7 @@ class CausalSelfAttention(nn.Module):
         self.qkv = nn.Linear(n_embd, 3 * n_embd)   # Q, K и V одним умножением
         self.proj = nn.Linear(n_embd, n_embd)
         self.drop = nn.Dropout(dropout)
-        self.register_buffer("mask", torch.tril(torch.ones(block, block)).bool())
+        self.register_buffer("mask", torch.tensor(causal_mask(block)).bool())   # маска — ваша функция из раздела выше
 
     def forward(self, x):
         B, T, C = x.shape

@@ -42,17 +42,77 @@ print(f"PyTorch: {n_params:,} параметров")
 
 Итого блок: $12d^2 + 13d$. Плюс эмбеддинги токенов (`vocab × d`), позиций (`n_positions × d`) и последний LayerNorm. Выходной слой отдельных параметров не добавляет: его матрица — та же, что у эмбеддингов токенов.
 """),
+("md", """
+### Ваша функция
+
+Главная формула этого ноутбука — `gpt2_params(n_layer, d, vocab, n_positions)`: по четырём числам она называет число параметров модели, не создавая её. Сначала мы сверим её с тем, что насчитал PyTorch, а потом применим к моделям, которые на ноутбуке не запустить.
+
+Напишите её сами — это задача «сколько параметров у GPT-2» ([урок, шаг 3](https://stepik.org/lesson/2777858/step/3?unit=2819115) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+("code", """
+# ↓↓↓ вставьте сюда свою функцию gpt2_params (вместо этой заготовки) ↓↓↓
+def gpt2_params(n_layer, d, vocab=50257, n_positions=1024):
+    \"\"\"Сколько всего параметров у GPT-2 с n_layer блоками и размером вектора d.\"\"\"
+    raise NotImplementedError
+"""),
+("code", """
+# @title Наш вариант (раскройте, если не хотите писать сами)
+def _our_gpt2_params(n_layer, d, vocab=50257, n_positions=1024):
+    attention = 4 * d * d + 4 * d             # W_Q, W_K, W_V и выходная проекция, с bias
+    ffn = d * 4 * d + 4 * d + 4 * d * d + d   # d -> 4d -> d, с bias
+    layernorms = 2 * (2 * d)                  # два LayerNorm: масштаб и сдвиг
+    block = attention + ffn + layernorms
+    return vocab * d + n_positions * d + n_layer * block + 2 * d   # + последний LayerNorm
+
+_same_number = lambda x, y: x == y
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('gpt2_params', _our_gpt2_params, [(1, 4, 10, 8), (2, 8, 100, 16), (12, 768)], _same_number)
+"""),
 ("code", """
 def block_params(d):
     return 12 * d * d + 13 * d
 
-def gpt2_params(n_layer, d, vocab=50257, n_positions=1024):
-    return vocab * d + n_positions * d + n_layer * block_params(d) + 2 * d
-
-ours = gpt2_params(cfg.n_layer, cfg.n_embd, cfg.vocab_size, cfg.n_positions)
-print(f"По формуле: {ours:,}, совпадает: {ours == n_params}")
+by_formula = gpt2_params(cfg.n_layer, cfg.n_embd, cfg.vocab_size, cfg.n_positions)
+print(f"По формуле: {by_formula:,}, совпадает с PyTorch: {by_formula == n_params}")
 print(f"Один блок: {block_params(cfg.n_embd):,}")
 print(f"Доля эмбеддингов токенов: {cfg.vocab_size * cfg.n_embd / n_params:.0%}")
+print(f"Самая большая GPT-2 (48 слоёв, d = 1600): {gpt2_params(48, 1600):,}")
 """),
 ("md", """
 Почти треть маленькой GPT-2 — это таблица эмбеддингов на 50 257 токенов. У больших моделей доля эмбеддингов гораздо меньше: блоки растут как $d^2$, а таблица — только как $d$.
