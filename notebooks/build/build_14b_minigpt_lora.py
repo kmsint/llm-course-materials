@@ -63,12 +63,78 @@ class LoRA(nn.Module):
 
     def forward(self, x):
         return self.base(x) + (x @ self.A.T @ self.B.T) * self.scale
+"""),
+("md", """
+### Ваша функция
 
+Вся прелесть LoRA — в арифметике: вместо матрицы $d_{in} \\times d_{out}$ учим две маленькие, всего $r \\cdot (d_{in} + d_{out})$ чисел. Функция `lora_params(shapes, r)` считает, сколько обучаемых параметров даст LoRA ранга $r$, если поставить её на матрицы с размерами `shapes` (список пар `(d_in, d_out)`). Ниже ноутбук сверит её ответ с настоящим числом параметров модели.
 
+Напишите её сами — это задача «параметры LoRA» ([урок 15.5, шаг 6](https://stepik.org/lesson/2777917/step/6?unit=2819173) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+("code", """
+# ↓↓↓ вставьте сюда свою функцию lora_params (вместо этой заготовки) ↓↓↓
+def lora_params(shapes, r):
+    \"\"\"Обучаемых параметров у LoRA ранга r на матрицах с размерами shapes: список пар (d_in, d_out).\"\"\"
+    raise NotImplementedError
+"""),
+("code", """
+# @title Наш вариант (раскройте, если не хотите писать сами)
+def _our_lora_params(shapes, r):
+    return sum(r * (d_in + d_out) for d_in, d_out in shapes)
+
+def _same_number(x, y):
+    try:
+        return abs(x - y) < 1e-6
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('lora_params', _our_lora_params, [([(96, 288)], 4), ([(96, 288), (96, 96), (256, 96)], 2), ([], 8)], _same_number)
+"""),
+("code", """
 for p in model.parameters():          # замораживаем всю модель
     p.requires_grad = False
 
 r = 4
+# размеры (d_in, d_out) всех матриц, на которые ставим LoRA: по ним считает ваша функция lora_params
+shapes = [(m.in_features, m.out_features)
+          for block in model.blocks
+          for m in (block.attn.qkv, block.attn.proj, block.ffn.gate, block.ffn.up, block.ffn.down)]
 torch.manual_seed(0)                  # начальные A случайные — фиксируем зерно, чтобы цифры повторялись
 for block in model.blocks:            # LoRA на все матрицы внимания и FFN
     block.attn.qkv = LoRA(block.attn.qkv, r)
@@ -80,7 +146,18 @@ for block in model.blocks:            # LoRA на все матрицы вним
 trainable = minigpt.n_params(model, trainable_only=True)
 total = minigpt.n_params(model)
 print(f"Обучаемых параметров: {trainable:,} из {total:,} ({100 * trainable / total:.1f}%)")
+expected = lora_params(shapes, r)
+print(f"lora_params(shapes, r) = {expected:,}:", "совпало с подсчётом по модели" if expected == trainable else "НЕ совпало, проверьте формулу")
 report("После установки LoRA (B = 0)")
+"""),
+("md", """
+Число обучаемых параметров растёт с рангом линейно: удвоили $r$ — удвоилось и число параметров. Эту таблицу посчитала ваша функция `lora_params`.
+"""),
+("code", """
+base_total = total - trainable        # параметры исходной модели без LoRA
+for rank in (1, 2, 4, 8, 16, 32):
+    n = lora_params(shapes, rank)
+    print(f"r = {rank:2d}: {n:7,} обучаемых ({100 * n / (base_total + n):4.1f}% от модели с LoRA)")
 """),
 ("md", """
 **Задание к уроку.** Откуда взялось число обучаемых параметров? У одной добавки LoRA их $r \\cdot (d_{in} + d_{out})$. Размеры матриц: `qkv` — 96 → 288, `proj` — 96 → 96, `gate` и `up` — 96 → 256, `down` — 256 → 96, и так в каждом из трёх блоков.

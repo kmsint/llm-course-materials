@@ -19,7 +19,8 @@ cells = [
     ("md", """## 1. Слой MoE на NumPy
 
 Эксперт — это маленькая полносвязная сеть (раздел 3). Роутер — одна матрица $W_g$: оценка каждому эксперту. Дальше выбираем $k$ лучших и смешиваем их ответы с весами softmax по выбранным оценкам — как в Mixtral."""),
-    ("code", """import numpy as np
+("code", """
+import numpy as np
 np.set_printoptions(precision=3, suppress=True)
 rng = np.random.default_rng(0)
 
@@ -32,24 +33,92 @@ W_g = rng.normal(size=(d, n_experts)) / d**0.5   # роутер
 def expert_forward(e, x):
     W1, W2 = experts[e]
     return np.maximum(x @ W1, 0) @ W2
+"""),
+("md", """
+### Ваша функция
 
-def softmax(z):
-    z = z - z.max()
-    return np.exp(z) / np.exp(z).sum()
+Роутер — главное в слое MoE: он решает, каким экспертам достанется токен и с какими весами. Это функция `route(logits, k)`: получает оценки роутера (по одной на эксперта) и возвращает веса **всех** экспертов — у выбранных $k$ это softmax по их оценкам, у остальных ровно ноль.
 
+Напишите её сами — это задача «роутер top-k» ([урок 14.2, шаг 5](https://stepik.org/lesson/2777903/step/5?unit=2819159) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+("code", """
+import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию route (вместо этой заготовки) ↓↓↓
+def route(logits, k):
+    \"\"\"Веса экспертов: softmax по top-k оценкам, остальным 0.\"\"\"
+    raise NotImplementedError
+"""),
+("code", """
+# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_route(logits, k):
+    chosen = sorted(range(len(logits)), key=lambda i: -logits[i])[:k]
+    m = max(logits[i] for i in chosen)
+    exps = {i: math.exp(logits[i] - m) for i in chosen}
+    total = sum(exps.values())
+    return [exps[i] / total if i in exps else 0.0 for i in range(len(logits))]
+
+def _same_weights(x, y):
+    try:
+        return len(x) == len(y) and all(abs(a - b) < 1e-6 for a, b in zip(x, y))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('route', _our_route, [([2.0, 1.0, 0.5, -1.0], 2), ([0.3, -0.1, 2.2, 1.9, 0.0, 2.2], 2), ([1000.0, 999.0, 0.0], 2)], _same_weights)
+"""),
+("code", """
 def moe_forward(x, verbose=False):
     logits = x @ W_g                          # одна оценка на эксперта
-    top = np.argsort(logits)[-k:][::-1]       # номера k лучших
-    w = softmax(logits[top])                  # веса только по выбранным
-    out = sum(w_i * expert_forward(e, x) for w_i, e in zip(w, top))
+    weights = route(logits.tolist(), k)       # веса всех экспертов; у невыбранных ровно 0
+    top = sorted((e for e in range(n_experts) if weights[e] > 0), key=lambda e: -weights[e])   # выбранные
+    out = sum(weights[e] * expert_forward(e, x) for e in top)
     if verbose:
         print("оценки роутера:", logits)
-        print("выбраны эксперты:", top, "с весами", w)
+        print("выбраны эксперты:", top, "с весами", np.array([weights[e] for e in top]))
     return out, top
 
 x = rng.normal(size=d)                        # один «токен»
 out, top = moe_forward(x, verbose=True)
-print("выход слоя:", out)"""),
+print("выход слоя:", out)
+"""),
     ("md", """Остальные эксперты для этого токена не считались вовсе — в этом вся экономия.
 
 Теперь пропустим через слой тысячу случайных токенов и посчитаем **нагрузку**: какая доля выборов досталась каждому эксперту. Идеал — поровну, по $1/4$."""),
