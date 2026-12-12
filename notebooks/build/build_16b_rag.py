@@ -1,5 +1,6 @@
 import os
 import sys
+import nbformat
 from nbutil import build, execute, outputs
 
 PATH = "../16b-rag.ipynb"
@@ -33,14 +34,86 @@ print("кусочков:", E.shape[0], "| длина вектора:", E.shape[1
 ("md", """
 ## 1. Поиск по смыслу
 
-Векторы мы нормировали до длины 1, поэтому косинус угла (урок 17.5) — это просто скалярное произведение.
+Сердце поиска — одна функция: взять вектор вопроса и векторы всех кусков и вернуть `k` самых близких по косинусу угла (урок 17.5). Назовём её `top_k(query, vectors, k)`: она возвращает список пар `(номер куска, косинус)`, от самого близкого к менее близким.
+
+### Ваша функция
+
+Напишите её сами — это задача «поиск ближайших векторов» ([урок, шаг 5](https://stepik.org/lesson/2777927/step/5?unit=2819183) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+
+Наши векторы уже нормированы до длины 1, и косинус совпал бы со скалярным произведением. Но функция должна работать с любыми векторами, поэтому делите на длины сами: именно на этом её проверяют.
+"""),
+("code", r'''
+import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию top_k (вместо этой заготовки) ↓↓↓
+def top_k(query, vectors, k):
+    """Список из k пар (номер вектора, косинус с query), по убыванию косинуса."""
+    raise NotImplementedError
+'''),
+("code", r'''
+# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_top_k(query, vectors, k):
+    def cosine(a, b):
+        dot = sum(x * y for x, y in zip(a, b))
+        return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+    scores = [(i, cosine(query, v)) for i, v in enumerate(vectors)]
+    scores.sort(key=lambda pair: (-pair[1], pair[0]))
+    return scores[:k]
+
+def _same_top(x, y):
+    try:
+        return len(x) == len(y) and all(a[0] == b[0] and abs(a[1] - b[1]) < 1e-6 for a, b in zip(x, y))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('top_k', _our_top_k, [([1.0, 0.0], [[3.0, 3.0], [1.0, 0.2], [0.0, 1.0]], 2), ([0.0, 2.0, 0.0], [[1.0, 0.0, 0.0], [0.1, 0.1, 0.0], [0.0, 5.0, 1.0]], 3)], _same_top)
+'''),
+("md", """
+Теперь поиск работает на этой функции. Остаётся превратить вопрос в вектор и показать найденное.
 """),
 ("code", """
 def search(question, k=3):
     q = embedder.encode([question], normalize_embeddings=True)[0]
-    scores = E @ q
-    for i in np.argsort(-scores)[:k]:
-        print(f"  {scores[i]:.3f}  {docs[i][:75]}")
+    for i, score in top_k(q.tolist(), E.tolist(), k):   # ваша функция (или наша)
+        print(f"  {score:.3f}  {docs[i][:75]}")
 
 def shared_words(question):
     words = lambda s: set(re.findall(r"\\w+", s.lower()))
@@ -69,7 +142,11 @@ for question in ["что значит E1047", "как вернуть деньг�
 """),
 ]
 
-build(PATH, cells)
+nb = build(PATH, cells)
+for c in nb.cells:                         # «Наш вариант» сворачивается в Colab
+    if c.cell_type == "code" and c.source.startswith("# @title"):
+        c.metadata["cellView"] = "form"
+nbformat.write(nb, PATH)
 if "--run" in sys.argv:
     nb = execute(PATH, timeout=900, cwd=os.path.dirname(os.path.abspath(PATH)))
     for i, text in outputs(nb):
