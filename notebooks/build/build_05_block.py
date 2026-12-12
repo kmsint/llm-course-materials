@@ -3,7 +3,73 @@ import sys
 
 import nbformat as nbf
 
-md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
+FORM_OURS = '''# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_layer_norm(x, gamma, beta, eps=1e-5):
+    n = len(x)
+    mu = sum(x) / n
+    var = sum((v - mu) ** 2 for v in x) / n
+    return [g * (v - mu) / math.sqrt(var + eps) + b for v, g, b in zip(x, gamma, beta)]
+
+def _same_vector(x, y):
+    try:
+        return len(x) == len(y) and all(abs(a - b) < 1e-9 for a, b in zip(x, y))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('layer_norm', _our_layer_norm,
+        [([1, 2, 3, 4, 5], [1] * 5, [0] * 5),
+         ([7, 7, 7], [2, 2, 2], [0.5, -0.5, 0]),
+         ([3, 1], [0.5, 0.5], [10, 20])],
+        _same_vector)'''
+
+md = nbf.v4.new_markdown_cell
+
+
+def code(src, kind=None):
+    c = nbf.v4.new_code_cell(src)
+    if kind == 'form':
+        c.metadata['cellView'] = 'form'
+    return c
+
+
 cells = [
     md("""# Собираем блок трансформера
 
@@ -85,7 +151,23 @@ print("с позициями перестановка по-прежнему ни
 ```
 x = LayerNorm(x + Attention(x))
 x = LayerNorm(x + FFN(x))
-```"""),
+```
+
+Внимание мы уже собрали, а вот LayerNorm соберём сами."""),
+    md("""### Ваша функция
+
+LayerNorm — это формула $\\gamma \\cdot \\frac{x - \\mu}{\\sqrt{\\sigma^2 + \\varepsilon}} + \\beta$ для одного вектора. Ею устроен каждый шаг «нормализуй после сложения» в блоке, и две такие нормализации стоят в каждом блоке стопки. Поэтому функция `layer_norm(x, gamma, beta, eps=1e-5)` — сердце этого пункта: на ней дальше работают все блоки модели.
+
+Напишите её сами — это задача «LayerNorm» ([урок 6.4, шаг 5](https://stepik.org/lesson/2777851/step/5?unit=2819108) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше."""),
+    code("""import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию layer_norm (вместо этой заготовки) ↓↓↓
+def layer_norm(x, gamma, beta, eps=1e-5):
+    \"\"\"LayerNorm одного вектора x.\"\"\"
+    raise NotImplementedError
+"""),
+    code(FORM_OURS, "form"),
+    md("""Ваша функция работает с обычными списками, а блок — с тензорами. Обёртка ниже ровно это и делает: берёт каждый вектор-токен, превращает в список, вызывает `layer_norm` и собирает тензор обратно. Градиенты через неё не идут, но обучения в этом ноутбуке нет, а в обученных моделях раздела 7 будет обычный `nn.LayerNorm`."""),
     code("""class FeedForward(nn.Module):
     def __init__(self, d_model, d_ff):
         super().__init__()
@@ -95,13 +177,25 @@ x = LayerNorm(x + FFN(x))
     def forward(self, x):
         return self.down(F.relu(self.up(x)))    # применяется к каждому токену отдельно
 
+class LayerNorm(nn.Module):
+    def __init__(self, d_model):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(d_model))    # gamma
+        self.bias = nn.Parameter(torch.zeros(d_model))     # beta
+
+    def forward(self, x):
+        g, b = self.weight.tolist(), self.bias.tolist()
+        rows = x.detach().reshape(-1, x.shape[-1]).tolist()          # каждый токен — список чисел
+        out = [layer_norm(row, g, b) for row in rows]                # ваша (или наша) функция
+        return torch.tensor(out, dtype=x.dtype).reshape(x.shape)
+
 class Block(nn.Module):
     def __init__(self, d_model, n_heads, d_ff):
         super().__init__()
         self.attn = MultiHeadAttention(d_model, n_heads)
         self.ffn = FeedForward(d_model, d_ff)
-        self.norm1 = nn.LayerNorm(d_model)
-        self.norm2 = nn.LayerNorm(d_model)
+        self.norm1 = LayerNorm(d_model)
+        self.norm2 = LayerNorm(d_model)
 
     def forward(self, x, causal=False):
         x = self.norm1(x + self.attn(x, causal))   # остаточная связь + нормализация
@@ -111,7 +205,7 @@ class Block(nn.Module):
 block = Block(d_model=16, n_heads=4, d_ff=64)
 y = block(x + pe)
 print("вход и выход блока одного размера:", tuple(x.shape), tuple(y.shape))
-print("после LayerNorm у каждого токена среднее ≈ 0 и разброс ≈ 1:")
+print("после вашего LayerNorm у каждого токена среднее ≈ 0 и разброс ≈ 1:")
 print("  средние:", y.mean(-1).detach().numpy().round(3))
 print("  разбросы:", y.std(-1, unbiased=False).detach().numpy().round(3))"""),
     md("""Выход блока того же размера, что вход, поэтому блоки можно ставить друг за другом сколько угодно раз.
