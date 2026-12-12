@@ -41,46 +41,125 @@ print(pieces[:12])
 words = Counter(pieces)
 print(f"Кусочков всего: {len(pieces):,}, разных: {len(words):,}")
 
-# каждое слово пока — кортеж отдельных символов
-vocab = {tuple(w): c for w, c in words.items()}
+# корпус: список пар (токены слова, сколько раз слово встречается); пока токены — отдельные символы
+corpus = [(list(w), c) for w, c in words.items()]
 """),
 ("md", """
 ## 2. Одна склейка
 
-Считаем все пары соседних токенов (с учётом того, сколько раз встречается слово) и склеиваем самую частую пару во всех словах.
+Считаем все пары соседних токенов (с учётом того, сколько раз встречается слово) и склеиваем самую частую пару во всех словах. Сначала посмотрим на счётчик пар.
 """),
 ("code", """
-def pair_counts(vocab):
+def pair_counts(corpus):
     pc = Counter()
-    for w, c in vocab.items():
-        for a, b in zip(w, w[1:]):
+    for tokens, c in corpus:
+        for a, b in zip(tokens, tokens[1:]):
             pc[a, b] += c
     return pc
 
-def merge(vocab, pair):
-    a, b = pair
-    new = {}
-    for w, c in vocab.items():
-        out, i = [], 0
-        while i < len(w):
-            if i < len(w) - 1 and w[i] == a and w[i + 1] == b:
-                out.append(a + b)
-                i += 2
-            else:
-                out.append(w[i])
-                i += 1
-        new[tuple(out)] = new.get(tuple(out), 0) + c
-    return new
+def n_tokens(corpus):
+    return sum(len(tokens) * c for tokens, c in corpus)
 
-def n_tokens(vocab):
-    return sum(len(w) * c for w, c in vocab.items())
-
-pc = pair_counts(vocab)
+pc = pair_counts(corpus)
 print("Самые частые пары:", pc.most_common(5))
 """),
 ("md", """
 Самая частая пара — пробел и «с»: с этой буквы начинается много слов («с», «свой», «сердце»…). Пробел в начале токена — нормальное дело: так токенизатор помнит, что здесь начинается слово.
 
+### Ваша функция
+
+Главная функция этого ноутбука — `bpe_merge(words)`: один шаг BPE. Она считает пары, выбирает самую частую (при равенстве — ту, что встретилась первой) и склеивает её во всех словах. Весь обучающий цикл ниже — это она, вызванная 500 раз.
+
+Напишите её сами — это задача «одна склейка BPE» ([урок, шаг 6](https://stepik.org/lesson/2777856/step/6?unit=2819113) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+("code", """
+from collections import Counter   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию bpe_merge (вместо этой заготовки) ↓↓↓
+def bpe_merge(words):
+    \"\"\"words: список пар (tokens, count). Вернуть (pair или None, new_words).\"\"\"
+    raise NotImplementedError
+"""),
+("code", """
+# @title Наш вариант (раскройте, если не хотите писать сами)
+from collections import Counter
+
+def _our_bpe_merge(words):
+    counts = Counter()
+    first_seen = {}
+    for tokens, count in words:
+        for pair in zip(tokens, tokens[1:]):
+            counts[pair] += count                      # слово встречается count раз
+            first_seen.setdefault(pair, len(first_seen))
+    if not counts:
+        return None, words
+    # самая частая пара; при равенстве — та, что встретилась раньше
+    best = max(counts, key=lambda p: (counts[p], -first_seen[p]))
+    merged = []
+    for tokens, count in words:
+        out, i = [], 0
+        while i < len(tokens):
+            if i + 1 < len(tokens) and (tokens[i], tokens[i + 1]) == best:
+                out.append(tokens[i] + tokens[i + 1])   # склеенный токен дальше не участвует
+                i += 2
+            else:
+                out.append(tokens[i])
+                i += 1
+        merged.append((out, count))
+    return best, merged
+
+def _same_merge(x, y):
+    try:
+        (px, wx), (py, wy) = x, y
+        norm = lambda ws: [(list(t), c) for t, c in ws]
+        return (px is None) == (py is None) and (px is None or tuple(px) == tuple(py)) and norm(wx) == norm(wy)
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('bpe_merge', _our_bpe_merge, [
+    ([(["м", "а", "м", "а"], 4), (["р", "а", "м", "а"], 3), (["м", "а", "к"], 2)],),
+    ([(["а", "а", "а"], 1)],),
+    ([(["а", "б"], 2), (["в", "г"], 2)],),
+    ([(["а", "б"], 1), (["в", "г"], 5)],),
+], _same_merge)
+"""),
+("md", """
 ## 3. Обучаем 500 склеек
 
 Каждая склейка добавляет в словарь один токен. Следим, как сокращается текст и когда появляются целые слова. Займёт секунд 15–30.
@@ -89,17 +168,19 @@ print("Самые частые пары:", pc.most_common(5))
 N_MERGES = 500
 merges = []
 for step in range(1, N_MERGES + 1):
-    pair, count = pair_counts(vocab).most_common(1)[0]
-    merges.append(pair)
-    vocab = merge(vocab, pair)
+    before = corpus
+    pair, corpus = bpe_merge(corpus)
+    if pair is None:
+        break
+    merges.append(tuple(pair))
     new_token = pair[0] + pair[1]
     if step <= 10 or step % 100 == 0:
-        print(f"шаг {step:3}: {pair[0]!r} + {pair[1]!r} -> {new_token!r} ({count} раз), токенов в тексте: {n_tokens(vocab):,}")
+        print(f"шаг {step:3}: {pair[0]!r} + {pair[1]!r} -> {new_token!r} ({pair_counts(before)[tuple(pair)]} раз), токенов в тексте: {n_tokens(corpus):,}")
     if new_token == " онегин":
         print(f"шаг {step:3}: появился токен {new_token!r}")
 
-print(f"\\nСимволов: {len(text):,}, токенов после {N_MERGES} склеек: {n_tokens(vocab):,}")
-print(f"В среднем символов на токен: {len(text) / n_tokens(vocab):.2f}")
+print(f"\\nСимволов: {len(text):,}, токенов после {N_MERGES} склеек: {n_tokens(corpus):,}")
+print(f"В среднем символов на токен: {len(text) / n_tokens(corpus):.2f}")
 """),
 ("md", """
 ## 4. Токенизируем новый текст
