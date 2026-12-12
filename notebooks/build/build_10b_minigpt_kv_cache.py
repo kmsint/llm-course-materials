@@ -111,6 +111,139 @@ print(text_cached)
 
 Ещё заметьте, что случилось с текстом. Модель учили на кусках по 64 символа, а здесь текст в пять раз длиннее. Благодаря RoPE она не падает с ошибкой, но примерно после 64-го символа текст рассыпается в бессмыслицу: на таких позициях она никогда не училась. Обе версии рассыпаются одинаково — кэш тут ни при чём. Что с этим делают, разберём в разделе 12.
 
+"""),
+("md", """
+### Ваша функция
+
+Сердце кэша — одна функция: `attend_cached(q, k_new, v_new, keys, values)`. Она дописывает ключ и значение нового токена к кэшу одной головы внимания (списки `keys` и `values` — векторы всех прошлых токенов) и считает внимание запроса `q` ко **всему** кэшу, включая только что добавленный токен. Возвращает тройку: результат внимания и обновлённые `keys`, `values`.
+
+Ниже мы запустим на ней декод-шаги настоящей модели. Функция работает на обычных списках Python, поэтому заметно медленнее тензорной версии выше — скорость мы замеряли там. Здесь проверяем другое: что текст получится тот же самый.
+
+Напишите её сами — это задача «внимание нового токена с кэшем» ([урок, шаг 6](https://stepik.org/lesson/2777877/step/6?unit=2819134) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+("code", '''
+import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию attend_cached (вместо этой заготовки) ↓↓↓
+def attend_cached(q, k_new, v_new, keys, values):
+    """Дописать k_new, v_new в кэш и вернуть (внимание q ко всему кэшу, keys, values)."""
+    raise NotImplementedError
+'''),
+("code", '''
+# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_attend_cached(q, k_new, v_new, keys, values):
+    keys, values = keys + [k_new], values + [v_new]
+    scores = [sum(a * b for a, b in zip(q, k)) / math.sqrt(len(q)) for k in keys]
+    top = max(scores)
+    w = [math.exp(sc - top) for sc in scores]
+    total = sum(w)
+    out = [0.0] * len(v_new)
+    for wi, v in zip(w, values):
+        for j, x in enumerate(v):
+            out[j] += wi / total * x
+    return out, keys, values
+
+def _same_attend(x, y):
+    """Сравниваем и результат внимания, и обновлённый кэш."""
+    try:
+        close = lambda a, b: len(a) == len(b) and all(abs(i - j) < 1e-9 for i, j in zip(a, b))
+        return (close(x[0], y[0]) and len(x[1]) == len(y[1]) and len(x[2]) == len(y[2])
+                and all(close(a, b) for a, b in zip(x[1] + x[2], y[1] + y[2])))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('attend_cached', _our_attend_cached, [
+    ([1.0, 0.0], [0.0, 1.0], [5.0, 6.0], [], []),
+    ([1.0, 2.0], [0.5, 0.5], [0.0, 10.0], [[1.0, 0.0], [0.0, 1.0]], [[1.0, 2.0], [3.0, 4.0]]),
+    ([30.0, 40.0], [3.0, 4.0], [1.0, 1.0], [[-3.0, -4.0], [6.0, 8.0]], [[0.0, 0.0], [5.0, 5.0]]),
+], _same_attend)
+'''),
+("code", '''
+def rotated_qkv(attn, x, pos):
+    """q, k, v одного токена на позиции pos (после RoPE), формы (голов, размер головы)."""
+    B, T, C = x.shape
+    q, k, v = [attn.split_heads(t) for t in attn.qkv(x).split(C, dim=2)]
+    cos, sin = minigpt.rope_angles(C // attn.n_head, torch.arange(pos, pos + T))
+    return minigpt.apply_rope(q, cos, sin)[0, :, 0], minigpt.apply_rope(k, cos, sin)[0, :, 0], v[0, :, 0]
+
+def attention_with_my_cache(attn, x, cache, pos):
+    if x.size(1) > 1:             # prefill: считаем на тензорах, а ключи и значения кладём в списки
+        tmp = {}
+        y = attention_with_cache(attn, x, tmp, pos)
+        cache["keys"] = tmp["k"][0].tolist()      # [голова][токен][размер головы]
+        cache["values"] = tmp["v"][0].tolist()
+        return y
+    q, k, v = rotated_qkv(attn, x, pos)           # decode: один новый токен
+    outs = []
+    for h in range(attn.n_head):
+        out, cache["keys"][h], cache["values"][h] = attend_cached(
+            q[h].tolist(), k[h].tolist(), v[h].tolist(), cache["keys"][h], cache["values"][h])
+        outs.append(out)
+    return attn.proj(torch.tensor(outs, dtype=x.dtype).reshape(1, 1, -1))
+
+def generate_with_my_cache(start, n):
+    ids = tok.encode(start)
+    caches = [{} for _ in model.blocks]
+
+    def forward(new_ids, pos):
+        x = model.tok_emb(torch.tensor([new_ids]))
+        for block, cache in zip(model.blocks, caches):
+            x = x + attention_with_my_cache(block.attn, block.ln1(x), cache, pos)
+            x = x + block.ffn(block.ln2(x))
+        return model.head(model.ln_f(x))
+
+    logits = forward(ids, 0)
+    for i in range(n):
+        ids.append(int(logits[0, -1].argmax()))
+        if i < n - 1:
+            logits = forward([ids[-1]], len(ids) - 1)
+    return tok.decode(ids)
+
+n_check = 100
+text_mine = generate_with_my_cache(prompt, n_check)
+print("Ваш кэш даёт тот же текст, что и тензорный:", text_mine == generate_cached(prompt, n_check)[0])
+'''),
+("md", """
+Если напечатано `True`, то каждый шаг декода, который считала ваша функция, дал тот же символ, что и тензорный код выше.
+
 ## 4. Время на шаг: растёт или нет?
 """),
 ("code", """

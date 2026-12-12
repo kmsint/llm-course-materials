@@ -79,6 +79,103 @@ print(f"\\nPerplexity на 8-й главе: классическая {h_classic[
 ("md", """
 При том же числе шагов новая модель предсказывает восьмую главу лучше. У нас на процессоре за 800 шагов вышло 11,3 у классической и 8,2 у новой. Особенно велика разница в начале: новая модель учится быстрее. Если учить обе по 4000 шагов, разрыв сокращается — 6,84 против 6,45, — но не исчезает. На моделях в миллиарды параметров эти же замены решают ещё и проблему устойчивости обучения (урок 10.1).
 
+"""),
+("md", """
+### Ваша функция
+
+Из трёх замен самая короткая — **RMSNorm**, и на ней легко проверить себя: функция `rms_norm(x, weight, eps)` делит вектор на корень из среднего квадрата и умножает на обучаемый масштаб. Ниже мы подставим её внутрь уже обученной современной модели вместо `minigpt.RMSNorm` и посмотрим, что perplexity не изменилась.
+
+В задаче функция работает с обычными списками чисел (один вектор); ноутбук сам превратит тензор в список строк и обратно.
+
+Напишите её сами — это задача «RMSNorm одного вектора» ([урок, шаг 4](https://stepik.org/lesson/2777872/step/4?unit=2819129) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+("code", '''
+import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию rms_norm (вместо этой заготовки) ↓↓↓
+def rms_norm(x, weight, eps=1e-6):
+    """x / sqrt(mean(x**2) + eps) * weight для одного вектора-списка."""
+    raise NotImplementedError
+'''),
+("code", '''
+# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_rms_norm(x, weight, eps=1e-6):
+    rms = math.sqrt(sum(v * v for v in x) / len(x) + eps)
+    return [v / rms * w for v, w in zip(x, weight)]
+
+def _same_vec(x, y):
+    try:
+        return len(x) == len(y) and all(abs(a - b) < 1e-6 for a, b in zip(x, y))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('rms_norm', _our_rms_norm, [([3.0, 4.0], [1.0, 1.0]), ([1.0, -2.0, 3.0, 0.5], [2.0, 0.5, 1.0, -1.0]), ([0.5, -0.5, 1.0], [1.0, 1.0, 1.0], 0.5)], _same_vec)
+'''),
+("code", '''
+def rms_norm_t(x, weight, eps):
+    """Ваша rms_norm работает с одним вектором-списком: режем тензор на строки и собираем обратно."""
+    w = weight.detach().cpu().tolist()
+    rows = x.reshape(-1, x.shape[-1]).tolist()
+    return torch.tensor([rms_norm(r, w, eps) for r in rows], dtype=x.dtype, device=x.device).reshape(x.shape)
+
+def perplexity_with_my_rmsnorm(model, data):
+    norms = [m for m in model.modules() if isinstance(m, minigpt.RMSNorm)]
+    for m in norms:
+        m.forward = lambda x, m=m: rms_norm_t(x, m.weight, m.eps)   # подменяем слой на вашу функцию
+    try:
+        with torch.no_grad():
+            return minigpt.perplexity(model, data)
+    finally:
+        for m in norms:
+            del m.forward                                            # возвращаем родную реализацию
+
+part = test[:2000]
+with torch.no_grad():
+    ppl_torch = minigpt.perplexity(modern, part)
+ppl_mine = perplexity_with_my_rmsnorm(modern, part)
+print(f"perplexity на первых 2000 символах главы: встроенная RMSNorm {ppl_torch:.4f}, ваша {ppl_mine:.4f}")
+'''),
+("md", """
+Числа совпали: на настоящей обученной модели ваша функция делает ту же работу, что и слой из `minigpt.py`. (Python-циклы вместо тензорных операций, поэтому медленнее — для обучения такая подмена не годится, а для проверки идеи вполне.)
+
 ## 4. Текст длиннее, чем на обучении
 
 Обе модели учились на кусках по 64 символа. Попробуем дать им куски по 128.
