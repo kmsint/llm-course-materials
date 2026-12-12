@@ -6,7 +6,7 @@ import nbformat as nbf
 FORM_OURS = '''# @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_attention(q, keys, values):
+def _our_attention(q: Vector, keys: Matrix, values: Matrix) -> Vector:
     d = len(q)
     scores = [sum(a * b for a, b in zip(q, k)) / math.sqrt(d) for k in keys]
     m = max(scores)
@@ -15,17 +15,17 @@ def _our_attention(q, keys, values):
     weights = [e / total for e in exps]
     return [sum(w * v[i] for w, v in zip(weights, values)) for i in range(len(values[0]))]
 
-def _same_vector(x, y):
+def _same_vector(x: Vector, y: Vector) -> bool:
     try:
         return len(x) == len(y) and all(abs(a - b) < 1e-6 for a, b in zip(x, y))
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
     mine = globals().get(name)
     if mine is None:
@@ -85,7 +85,7 @@ cells = [
     code("""import numpy as np
 np.set_printoptions(precision=3, suppress=True)
 
-def softmax(x, axis=-1):
+def softmax(x: np.ndarray, axis: int = -1) -> np.ndarray:
     x = x - x.max(axis=axis, keepdims=True)   # вычитаем максимум: результат тот же, а экспонента не переполнится
     e = np.exp(x)
     return e / e.sum(axis=axis, keepdims=True)
@@ -101,7 +101,7 @@ print("softmax([2, 0, 1]) =", softmax(np.array([2.0, 0.0, 1.0])))"""),
 K = np.array([[0.9, 0.3], [0.6, 0.8], [-0.8, 0.5], [-0.7, -0.6], [0.4, -0.9]])   # ключи
 V = np.array([[230, 80, 60], [240, 170, 40], [60, 150, 80], [50, 110, 220], [170, 80, 200]])  # значения
 
-def soft_search(q, K, V, scale=1.0):
+def soft_search(q: np.ndarray, K: np.ndarray, V: np.ndarray, scale: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
     scores = K @ q                  # оценка для каждого ключа: скалярное произведение
     w = softmax(scores * scale)     # веса: неотрицательные, в сумме 1
     return w @ V, w                 # результат: взвешенная сумма значений
@@ -138,9 +138,11 @@ for d in [2, 16, 64, 512]:
 
 Напишите её сами — это задача «внимание для одного запроса» ([урок, шаг 2](https://stepik.org/lesson/2777845/step/2?unit=2819102) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше."""),
     code("""import math   # импорты оставьте
+Vector = list[float]   # псевдонимы типов оставьте
+Matrix = list[list[float]]
 
 # ↓↓↓ вставьте сюда свою функцию attention (вместо этой заготовки) ↓↓↓
-def attention(q, keys, values):
+def attention(q: Vector, keys: Matrix, values: Matrix) -> Vector:
     \"\"\"Взвешенная сумма values с весами softmax(q·k / sqrt(d)).\"\"\"
     raise NotImplementedError
 """),

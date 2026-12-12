@@ -74,27 +74,27 @@ LayerNorm стоит **перед** вниманием и перед FFN, как
 """),
 ("code", """
 # ↓↓↓ вставьте сюда свою функцию causal_mask (вместо этой заготовки) ↓↓↓
-def causal_mask(T):
+def causal_mask(T: int) -> list[list[bool]]:
     \"\"\"mask[i][j] — может ли токен i смотреть на токен j (True — может).\"\"\"
     raise NotImplementedError
 """),
 ("code", """
 # @title Наш вариант (раскройте, если не хотите писать сами)
-def _our_causal_mask(T):
+def _our_causal_mask(T: int) -> list[list[bool]]:
     # токен i видит себя и всех левее: j <= i
     return [[j <= i for j in range(T)] for i in range(T)]
 
-def _same_mask(x, y):
+def _same_mask(x: list[list[bool]], y: list[list[bool]]) -> bool:
     try:
         return [[bool(v) for v in row] for row in x] == [[bool(v) for v in row] for row in y]
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
     mine = globals().get(name)
     if mine is None:
@@ -141,7 +141,7 @@ print(cfg)
 
 
 class CausalSelfAttention(nn.Module):
-    def __init__(self, n_embd, n_head, block, dropout):
+    def __init__(self, n_embd: int, n_head: int, block: int, dropout: float) -> None:
         super().__init__()
         self.n_head = n_head
         self.qkv = nn.Linear(n_embd, 3 * n_embd)   # Q, K и V одним умножением
@@ -149,7 +149,7 @@ class CausalSelfAttention(nn.Module):
         self.drop = nn.Dropout(dropout)
         self.register_buffer("mask", torch.tensor(causal_mask(block)).bool())   # маска — ваша функция из раздела выше
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:   # (B, T, C)
         B, T, C = x.shape
         q, k, v = self.qkv(x).split(C, dim=2)
         # (B, T, C) -> (B, головы, T, размер головы)
@@ -162,7 +162,7 @@ class CausalSelfAttention(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, n_embd, n_head, block, dropout):
+    def __init__(self, n_embd: int, n_head: int, block: int, dropout: float) -> None:
         super().__init__()
         self.ln1 = nn.LayerNorm(n_embd)
         self.attn = CausalSelfAttention(n_embd, n_head, block, dropout)
@@ -171,14 +171,14 @@ class Block(nn.Module):
             nn.Linear(n_embd, 4 * n_embd), nn.GELU(), nn.Linear(4 * n_embd, n_embd), nn.Dropout(dropout)
         )
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:   # (B, T, C)
         x = x + self.attn(self.ln1(x))   # остаточная связь
         x = x + self.ffn(self.ln2(x))
         return x
 
 
 class MiniGPT(nn.Module):
-    def __init__(self, vocab_size, n_layer, n_head, n_embd, block, dropout, **_):
+    def __init__(self, vocab_size: int, n_layer: int, n_head: int, n_embd: int, block: int, dropout: float, **_) -> None:
         super().__init__()
         self.block = block
         self.tok_emb = nn.Embedding(vocab_size, n_embd)
@@ -191,14 +191,14 @@ class MiniGPT(nn.Module):
         self.apply(self._init)
 
     @staticmethod
-    def _init(m):
+    def _init(m: nn.Module) -> None:
         # маленькие начальные веса, как в GPT-2: иначе первые предсказания слишком «уверенные»
         if isinstance(m, (nn.Linear, nn.Embedding)):
             nn.init.normal_(m.weight, std=0.02)
         if isinstance(m, nn.Linear) and m.bias is not None:
             nn.init.zeros_(m.bias)
 
-    def forward(self, idx, targets=None):
+    def forward(self, idx: torch.Tensor, targets: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor | None]:
         T = idx.shape[1]
         x = self.drop(self.tok_emb(idx) + self.pos_emb(torch.arange(T, device=idx.device)))
         logits = self.head(self.ln_f(self.blocks(x)))
@@ -218,7 +218,7 @@ print(f"Параметров: {n_params:,}")
 На каждом шаге берём `batch` случайных кусков обучающего текста длиной `block` и учим модель предсказывать каждый следующий символ — во всех позициях сразу (урок 6.6).
 """),
 ("code", """
-def get_batch(data):
+def get_batch(data: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     ix = torch.randint(len(data) - cfg["block"] - 1, (cfg["batch"],))
     x = torch.stack([data[i : i + cfg["block"]] for i in ix])
     y = torch.stack([data[i + 1 : i + 1 + cfg["block"]] for i in ix])
@@ -226,7 +226,7 @@ def get_batch(data):
 
 
 @torch.no_grad()
-def perplexity(data):
+def perplexity(data: torch.Tensor) -> float:
     # режем текст на куски длиной block и усредняем ошибку по всем символам
     model.eval()
     total, n = 0.0, 0
@@ -265,7 +265,7 @@ Perplexity на восьмой главе должна опуститься за
 """),
 ("code", """
 @torch.no_grad()
-def generate(start="\\n", n=400, seed=0):
+def generate(start: str = "\\n", n: int = 400, seed: int = 0) -> str:
     g = torch.Generator(device=device).manual_seed(seed)
     model.eval()
     idx = torch.tensor([encode(start)], device=device)

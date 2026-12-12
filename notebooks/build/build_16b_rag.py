@@ -44,9 +44,11 @@ print("кусочков:", E.shape[0], "| длина вектора:", E.shape[1
 """),
 ("code", r'''
 import math   # импорты оставьте
+Vector = list[float]   # псевдонимы типов оставьте
+Matrix = list[list[float]]
 
 # ↓↓↓ вставьте сюда свою функцию top_k (вместо этой заготовки) ↓↓↓
-def top_k(query, vectors, k):
+def top_k(query: Vector, vectors: Matrix, k: int) -> list[tuple[int, float]]:
     """Список из k пар (номер вектора, косинус с query), по убыванию косинуса."""
     raise NotImplementedError
 '''),
@@ -54,25 +56,25 @@ def top_k(query, vectors, k):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_top_k(query, vectors, k):
-    def cosine(a, b):
+def _our_top_k(query: Vector, vectors: Matrix, k: int) -> list[tuple[int, float]]:
+    def cosine(a: Vector, b: Vector) -> float:
         dot = sum(x * y for x, y in zip(a, b))
         return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
     scores = [(i, cosine(query, v)) for i, v in enumerate(vectors)]
     scores.sort(key=lambda pair: (-pair[1], pair[0]))
     return scores[:k]
 
-def _same_top(x, y):
+def _same_top(x: list[tuple[int, float]], y: list[tuple[int, float]]) -> bool:
     try:
         return len(x) == len(y) and all(a[0] == b[0] and abs(a[1] - b[1]) < 1e-6 for a, b in zip(x, y))
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
     mine = globals().get(name)
     if mine is None:
@@ -110,12 +112,12 @@ _choose('top_k', _our_top_k, [([1.0, 0.0], [[3.0, 3.0], [1.0, 0.2], [0.0, 1.0]],
 Теперь поиск работает на этой функции. Остаётся превратить вопрос в вектор и показать найденное.
 """),
 ("code", """
-def search(question, k=3):
+def search(question: str, k: int = 3) -> None:
     q = embedder.encode([question], normalize_embeddings=True)[0]
     for i, score in top_k(q.tolist(), E.tolist(), k):   # ваша функция (или наша)
         print(f"  {score:.3f}  {docs[i][:75]}")
 
-def shared_words(question):
+def shared_words(question: str) -> list[int]:
     words = lambda s: set(re.findall(r"\\w+", s.lower()))
     return [len(words(question) & words(d)) for d in docs]
 

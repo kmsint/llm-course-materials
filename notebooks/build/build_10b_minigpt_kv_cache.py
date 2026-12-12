@@ -34,7 +34,7 @@ print(f"Модель: {minigpt.n_params(model):,} параметров, modern={
 Чтобы сравнение было точным, выбираем самый вероятный символ (жадно, без случайности). Счётчик `reads` считает, сколько позиций модель пропустила через себя за всю генерацию.
 """),
 ("code", """
-def generate_naive(start, n):
+def generate_naive(start: str, n: int) -> tuple[str, int]:
     ids, reads = tok.encode(start), 0
     for _ in range(n):
         logits, _ = model(torch.tensor([ids]))   # весь текст заново
@@ -50,7 +50,7 @@ def generate_naive(start, n):
 Ниже — тот же блок внимания, что в `minigpt.py`, но с кэшем. Сравните с методом `CausalSelfAttention.forward` в файле: отличаются три строчки.
 """),
 ("code", """
-def attention_with_cache(attn, x, cache, pos):
+def attention_with_cache(attn: torch.nn.Module, x: torch.Tensor, cache: dict, pos: int) -> torch.Tensor:
     B, T, C = x.shape
     q, k, v = [attn.split_heads(t) for t in attn.qkv(x).split(C, dim=2)]
     # RoPE: новые токены стоят на позициях pos, pos+1, ...
@@ -68,7 +68,7 @@ def attention_with_cache(attn, x, cache, pos):
     return attn.proj(y)
 
 
-def forward_with_cache(ids, caches, pos):
+def forward_with_cache(ids: torch.Tensor, caches: list[dict], pos: int) -> torch.Tensor:
     x = model.tok_emb(ids)
     for block, cache in zip(model.blocks, caches):
         x = x + attention_with_cache(block.attn, block.ln1(x), cache, pos)
@@ -76,7 +76,7 @@ def forward_with_cache(ids, caches, pos):
     return model.head(model.ln_f(x))
 
 
-def generate_cached(start, n):
+def generate_cached(start: str, n: int) -> tuple[str, int]:
     ids = tok.encode(start)
     caches = [{} for _ in model.blocks]                       # по кэшу на каждый слой
     logits = forward_with_cache(torch.tensor([ids]), caches, 0)   # prefill: промпт целиком
@@ -123,9 +123,11 @@ print(text_cached)
 """),
 ("code", '''
 import math   # импорты оставьте
+Vector = list[float]   # псевдонимы типов оставьте
+Matrix = list[list[float]]
 
 # ↓↓↓ вставьте сюда свою функцию attend_cached (вместо этой заготовки) ↓↓↓
-def attend_cached(q, k_new, v_new, keys, values):
+def attend_cached(q: Vector, k_new: Vector, v_new: Vector, keys: Matrix, values: Matrix) -> tuple[Vector, Matrix, Matrix]:
     """Дописать k_new, v_new в кэш и вернуть (внимание q ко всему кэшу, keys, values)."""
     raise NotImplementedError
 '''),
@@ -133,7 +135,7 @@ def attend_cached(q, k_new, v_new, keys, values):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_attend_cached(q, k_new, v_new, keys, values):
+def _our_attend_cached(q: Vector, k_new: Vector, v_new: Vector, keys: Matrix, values: Matrix) -> tuple[Vector, Matrix, Matrix]:
     keys, values = keys + [k_new], values + [v_new]
     scores = [sum(a * b for a, b in zip(q, k)) / math.sqrt(len(q)) for k in keys]
     top = max(scores)
@@ -145,7 +147,7 @@ def _our_attend_cached(q, k_new, v_new, keys, values):
             out[j] += wi / total * x
     return out, keys, values
 
-def _same_attend(x, y):
+def _same_attend(x: tuple[Vector, Matrix, Matrix], y: tuple[Vector, Matrix, Matrix]) -> bool:
     """Сравниваем и результат внимания, и обновлённый кэш."""
     try:
         close = lambda a, b: len(a) == len(b) and all(abs(i - j) < 1e-9 for i, j in zip(a, b))
@@ -154,11 +156,11 @@ def _same_attend(x, y):
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
     mine = globals().get(name)
     if mine is None:
@@ -197,14 +199,14 @@ _choose('attend_cached', _our_attend_cached, [
 ], _same_attend)
 '''),
 ("code", '''
-def rotated_qkv(attn, x, pos):
+def rotated_qkv(attn: torch.nn.Module, x: torch.Tensor, pos: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """q, k, v одного токена на позиции pos (после RoPE), формы (голов, размер головы)."""
     B, T, C = x.shape
     q, k, v = [attn.split_heads(t) for t in attn.qkv(x).split(C, dim=2)]
     cos, sin = minigpt.rope_angles(C // attn.n_head, torch.arange(pos, pos + T))
     return minigpt.apply_rope(q, cos, sin)[0, :, 0], minigpt.apply_rope(k, cos, sin)[0, :, 0], v[0, :, 0]
 
-def attention_with_my_cache(attn, x, cache, pos):
+def attention_with_my_cache(attn: torch.nn.Module, x: torch.Tensor, cache: dict, pos: int) -> torch.Tensor:
     if x.size(1) > 1:             # prefill: считаем на тензорах, а ключи и значения кладём в списки
         tmp = {}
         y = attention_with_cache(attn, x, tmp, pos)
@@ -219,11 +221,11 @@ def attention_with_my_cache(attn, x, cache, pos):
         outs.append(out)
     return attn.proj(torch.tensor(outs, dtype=x.dtype).reshape(1, 1, -1))
 
-def generate_with_my_cache(start, n):
+def generate_with_my_cache(start: str, n: int) -> str:
     ids = tok.encode(start)
     caches = [{} for _ in model.blocks]
 
-    def forward(new_ids, pos):
+    def forward(new_ids: list[int], pos: int) -> torch.Tensor:
         x = model.tok_emb(torch.tensor([new_ids]))
         for block, cache in zip(model.blocks, caches):
             x = x + attention_with_my_cache(block.attn, block.ln1(x), cache, pos)
@@ -249,7 +251,7 @@ print("Ваш кэш даёт тот же текст, что и тензорны
 ("code", """
 import matplotlib.pyplot as plt
 
-def step_times(cached, n=300):
+def step_times(cached: bool, n: int = 300) -> list[float]:
     ids = tok.encode(prompt)
     caches = [{} for _ in model.blocks]
     logits = forward_with_cache(torch.tensor([ids]), caches, 0)

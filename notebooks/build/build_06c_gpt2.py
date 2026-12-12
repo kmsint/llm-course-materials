@@ -51,13 +51,13 @@ print(f"PyTorch: {n_params:,} параметров")
 """),
 ("code", """
 # ↓↓↓ вставьте сюда свою функцию gpt2_params (вместо этой заготовки) ↓↓↓
-def gpt2_params(n_layer, d, vocab=50257, n_positions=1024):
+def gpt2_params(n_layer: int, d: int, vocab: int = 50257, n_positions: int = 1024) -> int:
     \"\"\"Сколько всего параметров у GPT-2 с n_layer блоками и размером вектора d.\"\"\"
     raise NotImplementedError
 """),
 ("code", """
 # @title Наш вариант (раскройте, если не хотите писать сами)
-def _our_gpt2_params(n_layer, d, vocab=50257, n_positions=1024):
+def _our_gpt2_params(n_layer: int, d: int, vocab: int = 50257, n_positions: int = 1024) -> int:
     attention = 4 * d * d + 4 * d             # W_Q, W_K, W_V и выходная проекция, с bias
     ffn = d * 4 * d + 4 * d + 4 * d * d + d   # d -> 4d -> d, с bias
     layernorms = 2 * (2 * d)                  # два LayerNorm: масштаб и сдвиг
@@ -66,11 +66,11 @@ def _our_gpt2_params(n_layer, d, vocab=50257, n_positions=1024):
 
 _same_number = lambda x, y: x == y
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
     mine = globals().get(name)
     if mine is None:
@@ -105,7 +105,7 @@ def _choose(name, ours, cases, same):
 _choose('gpt2_params', _our_gpt2_params, [(1, 4, 10, 8), (2, 8, 100, 16), (12, 768)], _same_number)
 """),
 ("code", """
-def block_params(d):
+def block_params(d: int) -> int:
     return 12 * d * d + 13 * d
 
 by_formula = gpt2_params(cfg.n_layer, cfg.n_embd, cfg.vocab_size, cfg.n_positions)

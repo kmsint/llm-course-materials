@@ -91,9 +91,10 @@ print(f"\\nPerplexity на 8-й главе: классическая {h_classic[
 """),
 ("code", '''
 import math   # импорты оставьте
+Vector = list[float]   # псевдоним типа оставьте
 
 # ↓↓↓ вставьте сюда свою функцию rms_norm (вместо этой заготовки) ↓↓↓
-def rms_norm(x, weight, eps=1e-6):
+def rms_norm(x: Vector, weight: Vector, eps: float = 1e-6) -> Vector:
     """x / sqrt(mean(x**2) + eps) * weight для одного вектора-списка."""
     raise NotImplementedError
 '''),
@@ -101,21 +102,21 @@ def rms_norm(x, weight, eps=1e-6):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_rms_norm(x, weight, eps=1e-6):
+def _our_rms_norm(x: Vector, weight: Vector, eps: float = 1e-6) -> Vector:
     rms = math.sqrt(sum(v * v for v in x) / len(x) + eps)
     return [v / rms * w for v, w in zip(x, weight)]
 
-def _same_vec(x, y):
+def _same_vec(x: Vector, y: Vector) -> bool:
     try:
         return len(x) == len(y) and all(abs(a - b) < 1e-6 for a, b in zip(x, y))
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
     mine = globals().get(name)
     if mine is None:
@@ -150,13 +151,13 @@ def _choose(name, ours, cases, same):
 _choose('rms_norm', _our_rms_norm, [([3.0, 4.0], [1.0, 1.0]), ([1.0, -2.0, 3.0, 0.5], [2.0, 0.5, 1.0, -1.0]), ([0.5, -0.5, 1.0], [1.0, 1.0, 1.0], 0.5)], _same_vec)
 '''),
 ("code", '''
-def rms_norm_t(x, weight, eps):
+def rms_norm_t(x: torch.Tensor, weight: torch.Tensor, eps: float) -> torch.Tensor:
     """Ваша rms_norm работает с одним вектором-списком: режем тензор на строки и собираем обратно."""
     w = weight.detach().cpu().tolist()
     rows = x.reshape(-1, x.shape[-1]).tolist()
     return torch.tensor([rms_norm(r, w, eps) for r in rows], dtype=x.dtype, device=x.device).reshape(x.shape)
 
-def perplexity_with_my_rmsnorm(model, data):
+def perplexity_with_my_rmsnorm(model: torch.nn.Module, data: torch.Tensor) -> float:
     norms = [m for m in model.modules() if isinstance(m, minigpt.RMSNorm)]
     for m in norms:
         m.forward = lambda x, m=m: rms_norm_t(x, m.weight, m.eps)   # подменяем слой на вашу функцию

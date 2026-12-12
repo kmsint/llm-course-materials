@@ -44,15 +44,16 @@ print(f"Perplexity на 8-й главе без квантования: {minigpt.
 """),
 ("code", """
 # импорты не нужны
+Vector = list[float]   # псевдоним типа оставьте
 
 # ↓↓↓ вставьте сюда свою функцию quantize_groups (вместо этой заготовки) ↓↓↓
-def quantize_groups(values, bits, group):
+def quantize_groups(values: Vector, bits: int, group: int) -> Vector:
     \"\"\"Квантовать absmax по группам и вернуть восстановленные числа.\"\"\"
     raise NotImplementedError
 """),
 ("code", """
 # @title Наш вариант (раскройте, если не хотите писать сами)
-def _our_quantize_groups(values, bits, group):
+def _our_quantize_groups(values: Vector, bits: int, group: int) -> Vector:
     qmax = 2 ** (bits - 1) - 1
     out = []
     for i in range(0, len(values), group):
@@ -65,17 +66,17 @@ def _our_quantize_groups(values, bits, group):
         out += [round(v / s) * s for v in chunk]
     return out
 
-def _same_numbers(a, b):
+def _same_numbers(a: Vector, b: Vector) -> bool:
     try:
         return len(a) == len(b) and all(abs(x - y) < 1e-6 for x, y in zip(a, b))
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
     mine = globals().get(name)
     if mine is None:
@@ -112,14 +113,14 @@ _choose('quantize_groups', _our_quantize_groups,
         _same_numbers)
 """),
 ("code", """
-def quantize(w, bits, group=None):
+def quantize(w: torch.Tensor, bits: int, group: int | None = None) -> torch.Tensor:
     # обёртка: матрица torch -> ваша функция на списке чисел -> матрица torch
     g = group or w.shape[-1]                          # группа: кусок из group весов или целая строка
     flat = quantize_groups(w.flatten().tolist(), bits, g)
     return torch.tensor(flat, dtype=w.dtype).reshape(w.shape)
 
 
-def quantized_copy(model, bits, group=None):
+def quantized_copy(model: torch.nn.Module, bits: int, group: int | None = None) -> torch.nn.Module:
     m = copy.deepcopy(model)
     for block in m.blocks:
         for layer in block.modules():
@@ -128,7 +129,7 @@ def quantized_copy(model, bits, group=None):
     return m
 
 
-def size_kb(model, bits, group=None):
+def size_kb(model: torch.nn.Module, bits: int, group: int | None = None) -> float:
     # квантованные веса: bits на число плюс 16-битная шкала на каждую группу; остальное — float32
     total = 0
     for name, p in model.named_parameters():

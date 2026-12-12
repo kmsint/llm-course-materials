@@ -50,14 +50,14 @@ corpus = [(list(w), c) for w, c in words.items()]
 Считаем все пары соседних токенов (с учётом того, сколько раз встречается слово) и склеиваем самую частую пару во всех словах. Сначала посмотрим на счётчик пар.
 """),
 ("code", """
-def pair_counts(corpus):
+def pair_counts(corpus: list[tuple[list[str], int]]) -> Counter[tuple[str, str]]:
     pc = Counter()
     for tokens, c in corpus:
         for a, b in zip(tokens, tokens[1:]):
             pc[a, b] += c
     return pc
 
-def n_tokens(corpus):
+def n_tokens(corpus: list[tuple[list[str], int]]) -> int:
     return sum(len(tokens) * c for tokens, c in corpus)
 
 pc = pair_counts(corpus)
@@ -74,9 +74,11 @@ print("Самые частые пары:", pc.most_common(5))
 """),
 ("code", """
 from collections import Counter   # импорты оставьте
+Pair = tuple[str, str]   # псевдонимы типов оставьте
+Words = list[tuple[list[str], int]]
 
 # ↓↓↓ вставьте сюда свою функцию bpe_merge (вместо этой заготовки) ↓↓↓
-def bpe_merge(words):
+def bpe_merge(words: Words) -> tuple[Pair | None, Words]:
     \"\"\"words: список пар (tokens, count). Вернуть (pair или None, new_words).\"\"\"
     raise NotImplementedError
 """),
@@ -84,7 +86,7 @@ def bpe_merge(words):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 from collections import Counter
 
-def _our_bpe_merge(words):
+def _our_bpe_merge(words: Words) -> tuple[Pair | None, Words]:
     counts = Counter()
     first_seen = {}
     for tokens, count in words:
@@ -108,7 +110,7 @@ def _our_bpe_merge(words):
         merged.append((out, count))
     return best, merged
 
-def _same_merge(x, y):
+def _same_merge(x: tuple[Pair | None, Words], y: tuple[Pair | None, Words]) -> bool:
     try:
         (px, wx), (py, wy) = x, y
         norm = lambda ws: [(list(t), c) for t, c in ws]
@@ -116,11 +118,11 @@ def _same_merge(x, y):
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
     mine = globals().get(name)
     if mine is None:
@@ -188,7 +190,7 @@ print(f"В среднем символов на токен: {len(text) / n_token
 Чтобы разрезать любую строку, повторяем выученные склейки **в том же порядке**, в каком их выучили.
 """),
 ("code", """
-def encode(s):
+def encode(s: str) -> list[str]:
     tokens = []
     for piece in PAT.findall(s.lower()):
         w = list(piece)

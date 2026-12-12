@@ -64,11 +64,11 @@ SYSTEM = {
     "по шагам": "Think step by step, then write the final answer as 'Answer: <number>'.",
 }
 
-def last_number(text):
+def last_number(text: str) -> float | None:
     nums = re.findall(r"-?\d+(?:\.\d+)?", text.replace(",", ""))
     return float(nums[-1]) if nums else None
 
-def ask(question, mode, n=1, sample=False, max_new_tokens=300):
+def ask(question: str, mode: str, n: int = 1, sample: bool = False, max_new_tokens: int = 300) -> list[str]:
     messages = [{"role": "system", "content": SYSTEM[mode]}, {"role": "user", "content": question}]
     text = tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
     ids = tok(text, return_tensors="pt").input_ids.to(device)
@@ -146,9 +146,10 @@ for question, answer in PROBLEMS[:3]:
 """),
     ("code", r'''
 import math   # импорты оставьте
+Vector = list[float]   # псевдоним типа оставьте
 
 # ↓↓↓ вставьте сюда свою функцию advantages (вместо этой заготовки) ↓↓↓
-def advantages(rewards):
+def advantages(rewards: Vector) -> Vector:
     """Преимущества GRPO: (r - mean) / std; нули, если std = 0."""
     raise NotImplementedError
 '''),
@@ -156,7 +157,7 @@ def advantages(rewards):
 # @title Наш вариант (раскройте, если не хотите писать сами)
 import math
 
-def _our_advantages(rewards):
+def _our_advantages(rewards: Vector) -> Vector:
     g = len(rewards)
     mean = sum(rewards) / g
     std = math.sqrt(sum((r - mean) ** 2 for r in rewards) / g)
@@ -164,17 +165,17 @@ def _our_advantages(rewards):
         return [0.0] * g
     return [(r - mean) / std for r in rewards]
 
-def _same_numbers(x, y):
+def _same_numbers(x: Vector, y: Vector) -> bool:
     try:
         return len(x) == len(y) and all(abs(a - b) < 1e-6 for a, b in zip(x, y))
     except Exception:
         return False
 
-def _short(x, limit=200):
+def _short(x: object, limit: int = 200) -> str:
     s = repr(x)
     return s if len(s) <= limit else s[:limit] + "…"
 
-def _choose(name, ours, cases, same):
+def _choose(name: str, ours, cases: list, same) -> None:
     """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
     mine = globals().get(name)
     if mine is None:
@@ -219,11 +220,11 @@ LR = 1.0
 
 logits = np.zeros((len(QUESTIONS), N_ANSWERS))
 
-def probs(q):
+def probs(q: int) -> np.ndarray:
     z = np.exp(logits[q] - logits[q].max())
     return z / z.sum()
 
-def accuracy():
+def accuracy() -> float:
     return np.mean([probs(q)[a + b] for q, (a, b) in enumerate(QUESTIONS)])
 
 history = []
@@ -252,7 +253,7 @@ for step in range(6001):
 $$P(\text{бесполезна}) = p^G + (1 - p)^G$$
 """),
     ("code", r"""
-def useless_share(p, G=4):
+def useless_share(p: float, G: int = 4) -> float:
     return p ** G + (1 - p) ** G
 
 for p in [0.05, 0.25, 0.75, 0.95]:
