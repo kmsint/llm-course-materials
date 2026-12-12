@@ -195,8 +195,9 @@ def run_agent(task, system=None, max_steps=6):
                 call = json.loads(raw)
                 tool_calls.append({"id": f"call_{step}_{i}", "name": call["name"],
                                    "arguments": json.dumps(call["arguments"], ensure_ascii=False)})
-            except Exception:              # сломан сам JSON вызова: модель узнает об этом из ошибки
-                tool_calls.append({"id": f"call_{step}_{i}", "name": "?", "arguments": raw})
+            except Exception:              # сломан сам JSON вызова: отдаём его как есть, ошибку «аргументы не JSON» вернёт run_tool_calls
+                m = re.search(r'"name"\\s*:\\s*"([^"]+)"', raw)
+                tool_calls.append({"id": f"call_{step}_{i}", "name": m.group(1) if m else "unknown", "arguments": raw})
         for raw, msg in zip(calls, run_tool_calls(tool_calls, TOOLS)):   # ваша функция (или наша)
             print(f"    [харнесс] {raw.strip()} -> {msg['content']!r}")
             messages.append({"role": "tool", "content": msg["content"]})
