@@ -1,5 +1,6 @@
 import os
 import sys
+import nbformat
 from nbutil import build, execute, outputs
 
 PATH = "../12b-minigpt-quant.ipynb"
@@ -34,13 +35,88 @@ print(f"Perplexity на 8-й главе без квантования: {minigpt.
 
 Группа — это либо целая строка матрицы (одна шкала на 96 или 256 весов), либо кусок из 32 весов подряд, как в блоках GGUF (урок 13.5).
 """),
+("md", """
+### Ваша функция
+
+Сердце этого ноутбука — квантование absmax **по группам**: список весов режется на куски по `group` чисел, и у каждого куска свой шаг. Это функция `quantize_groups(values, bits, group)`: она получает список чисел и возвращает их же, но уже квантованные и сразу восстановленные в дробные.
+
+Напишите её сами — это задача «квантование по группам» ([урок, шаг 6](https://stepik.org/lesson/2777900/step/6?unit=2819156) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше. Таблица ниже считается ею.
+"""),
+("code", """
+# импорты не нужны
+
+# ↓↓↓ вставьте сюда свою функцию quantize_groups (вместо этой заготовки) ↓↓↓
+def quantize_groups(values, bits, group):
+    \"\"\"Квантовать absmax по группам и вернуть восстановленные числа.\"\"\"
+    raise NotImplementedError
+"""),
+("code", """
+# @title Наш вариант (раскройте, если не хотите писать сами)
+def _our_quantize_groups(values, bits, group):
+    qmax = 2 ** (bits - 1) - 1
+    out = []
+    for i in range(0, len(values), group):
+        chunk = values[i:i + group]
+        top = max(abs(v) for v in chunk)
+        if top == 0:
+            out += [0.0] * len(chunk)
+            continue
+        s = top / qmax
+        out += [round(v / s) * s for v in chunk]
+    return out
+
+def _same_numbers(a, b):
+    try:
+        return len(a) == len(b) and all(abs(x - y) < 1e-6 for x, y in zip(a, b))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('quantize_groups', _our_quantize_groups,
+        [([0.52, -1.27, 0.034, 0.9], 4, 2), ([0.08, 0.2, 0.1, 60.0], 4, 2), ([0.0, 0.0, 1.0, -1.0], 8, 2)],
+        _same_numbers)
+"""),
 ("code", """
 def quantize(w, bits, group=None):
-    qmax = 2 ** (bits - 1) - 1                       # 127 для 8 бит, 7 для 4 бит
-    rows = w.reshape(-1, group) if group else w       # группа: строка или кусок из group весов
-    scale = rows.abs().amax(dim=1, keepdim=True) / qmax
-    q = torch.round(rows / scale).clamp(-qmax, qmax)  # вот они, целые числа
-    return (q * scale).reshape(w.shape)               # обратно в дробные
+    # обёртка: матрица torch -> ваша функция на списке чисел -> матрица torch
+    g = group or w.shape[-1]                          # группа: кусок из group весов или целая строка
+    flat = quantize_groups(w.flatten().tolist(), bits, g)
+    return torch.tensor(flat, dtype=w.dtype).reshape(w.shape)
 
 
 def quantized_copy(model, bits, group=None):
@@ -100,7 +176,12 @@ for name, bits, group in [("float32", 32, None), ("int4, шкала на 32 ве
 - Квантуйте и таблицу эмбеддингов `tok_emb` (она же выходной слой — веса связаны). Модель портится сильнее или слабее, чем от квантования блоков?
 """),
 ]
-build(PATH, cells)
+nb = build(PATH, cells)
+# the shared build() has no form-cell support: mark "Наш вариант" cells (Colab collapses them)
+for c in nb.cells:
+    if c.cell_type == "code" and c.source.startswith("# @title"):
+        c.metadata["cellView"] = "form"
+nbformat.write(nb, PATH)
 if "--run" in sys.argv:
     nb = execute(PATH, timeout=1800, cwd=os.environ.get("NB_RUN_DIR", "."))
     for i, t in outputs(nb):
