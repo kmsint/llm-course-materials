@@ -1,5 +1,6 @@
 import os
 import sys
+import nbformat
 from nbutil import build, execute, outputs
 
 PATH = "../16a-agent-loop.ipynb"
@@ -81,6 +82,91 @@ print("токенов в контексте:", len(tok(prompt).input_ids))
 
 Тот же цикл, что в уроке, только настоящий. Харнесс здесь — это всё, кроме одной строки `model.generate`: он собирает контекст, ищет в ответе вызовы, выполняет их, ловит ошибки и считает токены.
 """),
+("md", r"""
+### Ваша функция
+
+Сердце харнесса — исполнение вызовов: взять то, что написала модель, найти нужную функцию, позвать её и вернуть модели результат — или текст ошибки, если что-то пошло не так. Соберём это в функцию `run_tool_calls(tool_calls, tools)`: она получает список вызовов и словарь инструментов и возвращает сообщения `role: tool`, по одному на вызов. Цикл агента ниже работает на ней.
+
+Напишите её сами — это задача «исполнить вызовы инструментов» ([урок, шаг 3](https://stepik.org/lesson/2777924/step/3?unit=2819180) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах (в том числе на сломанных вызовах) и напечатает, чья версия работает дальше.
+"""),
+("code", r'''
+import json   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию run_tool_calls (вместо этой заготовки) ↓↓↓
+def run_tool_calls(tool_calls, tools):
+    """Исполнить вызовы и вернуть сообщения role=tool, по одному на вызов."""
+    raise NotImplementedError
+'''),
+("code", r'''
+# @title Наш вариант (раскройте, если не хотите писать сами)
+import json
+
+def _our_run_tool_calls(tool_calls, tools):
+    messages = []
+    for call in tool_calls:
+        name = call["name"]
+        if name not in tools:
+            content = f"ошибка: нет инструмента {name}"
+        else:
+            try:
+                args = json.loads(call["arguments"])
+            except json.JSONDecodeError:
+                content = "ошибка: аргументы не JSON"
+            else:
+                try:
+                    content = str(tools[name](**args))
+                except Exception as e:
+                    content = f"ошибка: {e}"
+        messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
+    return messages
+
+def _same_messages(x, y):
+    return x == y
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_cases = [
+    ([{"id": "c1", "name": "calculator", "arguments": '{"expression": "2 * (3 + 4)"}'}], TOOLS),
+    ([{"id": "c2", "name": "calculator", "arguments": '{"expression": "1 / 0"}'},
+      {"id": "c3", "name": "search", "arguments": '{"q": "погода"}'},
+      {"id": "c4", "name": "calculator", "arguments": '{"expression": '}], TOOLS),
+]
+_choose('run_tool_calls', _our_run_tool_calls, _cases, _same_messages)
+'''),
 ("code", """
 def generate(messages, max_new_tokens=200):
     prompt = tok.apply_chat_template(messages, tools=list(TOOLS.values()), add_generation_prompt=True, tokenize=False)
@@ -103,14 +189,17 @@ def run_agent(task, system=None, max_steps=6):
         calls = re.findall(r"<tool_call>\\s*(\\{.*?\\})\\s*</tool_call>", reply, re.S)
         if not calls:                      # вызовов нет — это финальный ответ
             break
-        for raw in calls:
-            try:                           # ошибки инструмента честно возвращаем модели
+        tool_calls = []
+        for i, raw in enumerate(calls):    # то, что написала модель, -> вызовы в формате API
+            try:
                 call = json.loads(raw)
-                result = TOOLS[call["name"]](**call["arguments"])
-            except Exception as e:
-                result = f"Ошибка: {type(e).__name__}: {e}"
-            print(f"    [харнесс] {raw.strip()} -> {result!r}")
-            messages.append({"role": "tool", "content": result})
+                tool_calls.append({"id": f"call_{step}_{i}", "name": call["name"],
+                                   "arguments": json.dumps(call["arguments"], ensure_ascii=False)})
+            except Exception:              # сломан сам JSON вызова: модель узнает об этом из ошибки
+                tool_calls.append({"id": f"call_{step}_{i}", "name": "?", "arguments": raw})
+        for raw, msg in zip(calls, run_tool_calls(tool_calls, TOOLS)):   # ваша функция (или наша)
+            print(f"    [харнесс] {raw.strip()} -> {msg['content']!r}")
+            messages.append({"role": "tool", "content": msg["content"]})
     print(f"\\nВсего входных токенов за {step} шаг(а): {total_input}")
     return messages
 """),
@@ -145,7 +234,11 @@ print("\\nПроверка:", 1_250_000 * 1.15)
 """),
 ]
 
-build(PATH, cells)
+nb = build(PATH, cells)
+for c in nb.cells:                         # «Наш вариант» сворачивается в Colab
+    if c.cell_type == "code" and c.source.startswith("# @title"):
+        c.metadata["cellView"] = "form"
+nbformat.write(nb, PATH)
 if "--run" in sys.argv:
     nb = execute(PATH, timeout=1800, cwd=os.path.dirname(os.path.abspath(PATH)))
     for i, text in outputs(nb):

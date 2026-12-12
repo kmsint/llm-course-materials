@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import nbformat  # noqa: E402
 from nbutil import build  # noqa: E402
 
 OUT = Path(__file__).parents[1] / "15-reasoning.ipynb"
@@ -136,6 +137,77 @@ for question, answer in PROBLEMS[:3]:
 3. преимущество $A_i = \dfrac{r_i - \text{mean}(r)}{\text{std}(r)}$, а если все награды в группе равны — ноль;
 4. вероятность ответов с положительным преимуществом поднимаем, с отрицательным — опускаем.
 """),
+    ("md", r"""
+### Ваша функция
+
+Шаг 3 — сердце GRPO: превратить награды группы в преимущества. Соберём его в функцию `advantages(rewards)`: она получает список наград одной группы и возвращает список преимуществ той же длины. Дальше обучение игрушечной «модели» идёт на ней.
+
+Напишите её сами — это задача «преимущества GRPO» ([урок, шаг 5](https://stepik.org/lesson/2777920/step/5?unit=2819176) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.
+"""),
+    ("code", r'''
+import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию advantages (вместо этой заготовки) ↓↓↓
+def advantages(rewards):
+    """Преимущества GRPO: (r - mean) / std; нули, если std = 0."""
+    raise NotImplementedError
+'''),
+    ("code", r'''
+# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_advantages(rewards):
+    g = len(rewards)
+    mean = sum(rewards) / g
+    std = math.sqrt(sum((r - mean) ** 2 for r in rewards) / g)
+    if std == 0:
+        return [0.0] * g
+    return [(r - mean) / std for r in rewards]
+
+def _same_numbers(x, y):
+    try:
+        return len(x) == len(y) and all(abs(a - b) < 1e-6 for a, b in zip(x, y))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('advantages', _our_advantages, [([1.0, 0.0, 0.0, 0.0],), ([1.0, 1.0, 1.0, 1.0],), ([0.5, 1.0, 0.0, 0.25, 0.75],)], _same_numbers)
+'''),
     ("code", r"""
 import numpy as np
 
@@ -161,15 +233,12 @@ for step in range(6001):
     p = probs(q)
     answers = rng.choice(N_ANSWERS, size=G, p=p)
     rewards = (answers == a + b).astype(float)
-    if rewards.std() == 0:
-        useless = 1                     # вся группа верна или вся неверна: учиться не на чем
-    else:
-        useless = 0
-        adv = (rewards - rewards.mean()) / rewards.std()
-        for ans, A in zip(answers, adv):
-            grad = -p.copy()            # производная log p(ans) по логитам: one_hot(ans) - p
-            grad[ans] += 1
-            logits[q] += LR * A * grad / G
+    adv = advantages(rewards.tolist())  # ваша функция (или наша): список из G преимуществ
+    useless = int(not any(adv))         # вся группа верна или вся неверна: преимущества нулевые, учиться не на чем
+    for ans, A in zip(answers, adv):
+        grad = -p.copy()                # производная log p(ans) по логитам: one_hot(ans) - p
+        grad[ans] += 1
+        logits[q] += LR * A * grad / G
     history.append(useless)
     if step % 1000 == 0:
         recent = np.mean(history[-1000:])
@@ -203,5 +272,9 @@ for p in [0.05, 0.25, 0.75, 0.95]:
 ]
 
 if __name__ == "__main__":
-    build(OUT, cells)
+    nb = build(OUT, cells)
+    for c in nb.cells:                  # «Наш вариант» сворачивается в Colab
+        if c.cell_type == "code" and c.source.startswith("# @title"):
+            c.metadata["cellView"] = "form"
+    nbformat.write(nb, OUT)
     print("written", OUT)
