@@ -27,7 +27,7 @@ import torch.nn.functional as F
 
 Возьмём функцию двух переменных $f(x, y) = \\tfrac{1}{2}x^2 + 50y^2$. Её минимум — в точке $(0, 0)$. Вдоль $y$ функция в 100 раз круче, чем вдоль $x$: это длинный узкий овраг. Похожие овраги встречаются в функциях потерь нейросетей — по одним параметрам лосс меняется резко, по другим еле-еле.
 
-Напишем три оптимизатора сами — это по несколько строк.
+SGD и импульс напишем сами — это по несколько строк. А вот шаг Adam — самую важную из трёх функций — напишете вы: в отдельной ячейке ниже.
 """),
 ("code", """
 def grad(p):
@@ -53,17 +53,96 @@ def momentum(p, lr=0.005, beta=0.9, steps=60):
         p = p - lr * v
         path.append(p.copy())
     return np.array(path)
+"""),
+("md", """
+### Ваша функция
 
+Адам — это один и тот же шаг, повторённый много раз: берём градиент, обновляем два скользящих средних ($m$ и $v$), делим на поправку смещения и двигаем параметры. Соберём этот шаг в функцию `adam_step(theta, grad, m, v, t, ...)`: она работает со списками чисел и возвращает новые `theta`, `m`, `v`.
+
+Напишите её сами — это задача «один шаг Adam» ([урок 8.2, шаг 4](https://stepik.org/lesson/2777861/step/4?unit=2819118) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на двух примерах и напечатает, чья версия работает дальше: на ней пойдут и «овраг» ниже, и обучение модели в разделе 3.
+"""),
+("code", """
+import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию adam_step (вместо этой заготовки) ↓↓↓
+def adam_step(theta, grad, m, v, t, lr=1e-3, beta1=0.9, beta2=0.999, eps=1e-8):
+    \"\"\"Один шаг Adam с поправкой на смещение. Вернуть (theta, m, v).\"\"\"
+    raise NotImplementedError
+"""),
+("code", """
+# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_adam_step(theta, grad, m, v, t, lr=1e-3, beta1=0.9, beta2=0.999, eps=1e-8):
+    new_theta, new_m, new_v = [], [], []
+    for p, g, m_i, v_i in zip(theta, grad, m, v):
+        m_i = beta1 * m_i + (1 - beta1) * g
+        v_i = beta2 * v_i + (1 - beta2) * g * g
+        m_hat = m_i / (1 - beta1 ** t)
+        v_hat = v_i / (1 - beta2 ** t)
+        new_theta.append(p - lr * m_hat / (math.sqrt(v_hat) + eps))
+        new_m.append(m_i)
+        new_v.append(v_i)
+    return new_theta, new_m, new_v
+
+def _same_adam(x, y):
+    try:
+        return all(len(a) == len(b) and all(abs(p - q) < 1e-6 for p, q in zip(a, b)) for a, b in zip(x, y)) and len(x) == len(y)
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    \"\"\"Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу.\"\"\"
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('adam_step', _our_adam_step, [
+    ([1.0, -2.0], [10.0, 0.1], [0.0, 0.0], [0.0, 0.0], 1),
+    ([0.5, 0.5], [0.2, -0.4], [0.05, 0.01], [0.001, 0.0004], 10),
+], _same_adam)
+"""),
+("md", """
+Теперь пустим `adam_step` по оврагу: параметры $(x, y)$ — это `theta`, а `m` и `v` переходят от шага к шагу.
+"""),
+("code", """
 def adam(p, lr=0.5, b1=0.9, b2=0.999, eps=1e-8, steps=60):
-    m, v = np.zeros(2), np.zeros(2)
+    theta, m, v = [float(a) for a in p], [0.0, 0.0], [0.0, 0.0]
     path = [p.copy()]
     for t in range(1, steps + 1):
-        g = grad(p)
-        m = b1 * m + (1 - b1) * g        # первый момент: усреднённый градиент
-        v = b2 * v + (1 - b2) * g**2     # второй момент: усреднённый квадрат градиента
-        m_hat, v_hat = m / (1 - b1**t), v / (1 - b2**t)
-        p = p - lr * m_hat / (np.sqrt(v_hat) + eps)   # шаг делится на «типичный размер» градиента
-        path.append(p.copy())
+        g = grad(np.array(theta)).tolist()
+        theta, m, v = adam_step(theta, g, m, v, t, lr, b1, b2, eps)   # ваша (или наша) функция
+        path.append(np.array(theta))
     return np.array(path)
 
 start = np.array([-9.0, 1.0])
@@ -126,17 +205,28 @@ def train(opt_name, lr, steps=300, schedule=None, seed=0):
         "Импульс": lambda: torch.optim.SGD([W], lr=lr, momentum=0.9),
         "Adam": lambda: torch.optim.Adam([W], lr=lr),
     }
-    opt = make[opt_name]()
+    own = opt_name == "Ваш Adam"          # шаг делает adam_step, а не torch.optim
+    opt = None if own else make[opt_name]()
+    m_own, v_own = [0.0] * W.numel(), [0.0] * W.numel()
     losses, lrs = [], []
     for step in range(steps):
         cur_lr = lr * (schedule(step, steps) if schedule else 1.0)
-        for group in opt.param_groups:
-            group["lr"] = cur_lr
+        if opt:
+            for group in opt.param_groups:
+                group["lr"] = cur_lr
         ix = torch.randint(len(xs_tr), (2048,), generator=g)
         loss = F.cross_entropy(W[xs_tr[ix]], ys_tr[ix])
-        opt.zero_grad()
-        loss.backward()
-        opt.step()
+        if own:
+            W.grad = None
+            loss.backward()
+            theta, m_own, v_own = adam_step(W.detach().flatten().tolist(), W.grad.flatten().tolist(),
+                                            m_own, v_own, step + 1, lr=cur_lr)
+            with torch.no_grad():
+                W.copy_(torch.tensor(theta).view(V, V))
+        else:
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
         losses.append(loss.item())
         lrs.append(cur_lr)
     with torch.no_grad():
@@ -160,11 +250,12 @@ runs = {
     "SGD, lr=10": train("SGD", 10.0),
     "Импульс, lr=1": train("Импульс", 1.0),
     "Adam, lr=0.1": train("Adam", 0.1),
+    "Ваш Adam, lr=0.1": train("Ваш Adam", 0.1),
 }
 plot(runs, "Оптимизаторы")
 """),
 ("md", """
-Adam почти сразу подходит к пределу. SGD и импульс за 300 шагов не успевают: у редких символов строки таблицы получают мало градиента, и простой спуск двигает их медленно. Adam нормирует шаг для каждого параметра отдельно, и редкие параметры учатся так же быстро, как частые. Это одна из причин, почему языковые модели учат Adam и его родственниками.
+Adam почти сразу подходит к пределу. Кривая «Ваш Adam» лежит поверх кривой Adam из PyTorch: это та же формула, только шаг сделан вашей функцией `adam_step` на списках чисел (ноутбук только переводит между списками и тензорами), поэтому она чуть медленнее. SGD и импульс за 300 шагов не успевают: у редких символов строки таблицы получают мало градиента, и простой спуск двигает их медленно. Adam нормирует шаг для каждого параметра отдельно, и редкие параметры учатся так же быстро, как частые. Это одна из причин, почему языковые модели учат Adam и его родственниками.
 
 ## 4. Шаг обучения: мало, в самый раз, слишком много
 """),
