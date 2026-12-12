@@ -52,16 +52,88 @@ $$h_t = \\tanh(W_x x_t + W_h h_{t-1} + b)$$
 - $W_x$, $W_h$, $b$ — веса, **одни и те же на каждом шаге**.
 
 Прогоним слово «онегин» через сеть со случайными весами и посмотрим, как меняется состояние."""),
+    md('''### Ваша функция
+
+Формула выше — вся рекуррентная сеть. Оформим её функцией `rnn(Wx, Wh, b, xs)`: она читает все векторы последовательности `xs` и возвращает последнее скрытое состояние. Веса здесь — обычные списки чисел. Ниже эта функция прогонит слово «онегин», а потом проверит `nn.RNN` из PyTorch: обученная сеть должна дать то же состояние.
+
+Напишите её сами — это задача «прочитать последовательность рекуррентной сетью» ([урок, шаг 3](https://stepik.org/lesson/2777839/step/3?unit=2819096) на Stepik) — или вместе с ИИ-ассистентом, и вставьте в ячейку ниже вместо заготовки. Не хотите писать — ничего страшного: запустите ячейки как есть, и ячейка «Наш вариант» подставит готовую функцию. Она же проверит вашу на нескольких примерах и напечатает, чья версия работает дальше.'''),
+    code('''import math   # импорты оставьте
+
+# ↓↓↓ вставьте сюда свою функцию rnn (вместо этой заготовки) ↓↓↓
+def rnn(Wx, Wh, b, xs):
+    """Последнее скрытое состояние после чтения всех векторов xs."""
+    raise NotImplementedError
+'''),
+    code('''# @title Наш вариант (раскройте, если не хотите писать сами)
+import math
+
+def _our_rnn(Wx, Wh, b, xs):
+    h = [0.0] * len(b)                       # пустая записная книжка
+    for x in xs:
+        h = [
+            math.tanh(
+                sum(w * xi for w, xi in zip(Wx[i], x))      # i-я строка Wx · x
+                + sum(w * hj for w, hj in zip(Wh[i], h))    # i-я строка Wh · h
+                + b[i]
+            )
+            for i in range(len(b))
+        ]
+    return h
+
+def _same_vector(x, y):
+    try:
+        return len(x) == len(y) and all(abs(a - c) < 1e-9 for a, c in zip(x, y))
+    except Exception:
+        return False
+
+def _short(x, limit=200):
+    s = repr(x)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+def _choose(name, ours, cases, same):
+    """Оставляет вашу функцию, если она совпала с нашей на примерах, иначе подставляет нашу."""
+    mine = globals().get(name)
+    if mine is None:
+        print(f"ℹ️ Функция {name} не найдена — используем наш вариант.")
+    elif mine is ours:
+        print("ℹ️ Сейчас используется наш вариант. Чтобы проверить свою функцию, сначала запустите ячейку с ней, потом эту.")
+        return
+    else:
+        for args in cases:
+            call = f"{name}({', '.join(map(repr, args))})"
+            want = ours(*args)
+            try:
+                got = mine(*args)
+            except NotImplementedError:
+                print("ℹ️ Своя функция не вставлена — используем наш вариант.")
+                break
+            except Exception as e:
+                print(f"✗ {call} упала с ошибкой {type(e).__name__}: {e}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+            if not same(got, want):
+                print(f"✗ {call}")
+                print(f"  у вас:      {_short(got)}")
+                print(f"  ожидалось: {_short(want)}")
+                print("  Используем наш вариант. Поправьте функцию, запустите её ячейку и эту ячейку снова.")
+                break
+        else:
+            print("✓ Ваша функция прошла проверку — дальше работает она.")
+            return
+    globals()[name] = ours
+
+_choose('rnn', _our_rnn, [([[1.0, 0.0], [0.0, 1.0]], [[0.5, 0.0], [0.0, 0.5]], [0.0, 0.0], [[1, 0], [0, 1], [1, 1]]), ([[0.2, -0.4, 0.1], [0.5, 0.3, -0.2]], [[0.1, -0.7], [0.6, 0.2]], [0.05, -0.1], [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]])], _same_vector)
+''', metadata={'cellView': 'form'}),
     code("""torch.manual_seed(0)
 E, H = 8, 6                       # размер эмбеддинга и скрытого состояния - крошечные, для наглядности
 emb = torch.randn(V, E)
 W_x, W_h, b = torch.randn(H, E) * 0.5, torch.randn(H, H) * 0.5, torch.zeros(H)
 
-h = torch.zeros(H)                # пустая записная книжка
-for ch in "онегин":
-    x = emb[stoi[ch]]
-    h = torch.tanh(W_x @ x + W_h @ h + b)
-    print(ch, [round(v, 2) for v in h.tolist()])"""),
+word = "онегин"
+for k in range(1, len(word) + 1):  # состояние после k-й буквы = rnn по первым k буквам
+    xs = [emb[stoi[ch]].tolist() for ch in word[:k]]
+    h = rnn(W_x.tolist(), W_h.tolist(), b.tolist(), xs)
+    print(word[k - 1], [round(v, 2) for v in h])"""),
     md("""Состояние после «н» в конце зависит от **всех** букв слова: каждая оставила в нём след. Сколько бы символов ни было, состояние остаётся вектором той же длины $H$ — в этом и сила, и слабость рекуррентной сети.
 
 ## 4. Модель
@@ -133,6 +205,18 @@ def train(model, steps=1500, lr=3e-3):
 torch.manual_seed(0)
 model = CharRNN("rnn")
 train(model)"""),
+    md("""### Проверяем `nn.RNN` вашей функцией
+
+`nn.RNN` из PyTorch делает ровно то же, что ваша `rnn`. Проверим: возьмём веса обученной сети, прогоним фразу «мой дядя» через вашу функцию и сравним с ответом PyTorch. Два вектора смещения `bias_ih` и `bias_hh` складываем в один $b$."""),
+    code("""r = model.rnn
+with torch.no_grad():
+    xs = model.emb(torch.tensor([stoi[c] for c in "мой дядя"]))   # эмбеддинги символов
+    _, h_torch = r(xs[None])
+mine = rnn(r.weight_ih_l0.tolist(), r.weight_hh_l0.tolist(), (r.bias_ih_l0 + r.bias_hh_l0).tolist(), xs.tolist())
+diff = max(abs(a - c) for a, c in zip(mine, h_torch[0, 0].tolist()))
+print(f"размер состояния {len(mine)}, наибольшее расхождение с nn.RNN: {diff:.1e}")
+assert diff < 1e-4, "rnn и nn.RNN разошлись"
+print("Функция rnn и nn.RNN дали одно и то же состояние")"""),
     md("""Сравните perplexity с биграммами из пункта 2: сеть, которая видит весь прошлый текст, колеблется между гораздо меньшим числом вариантов.
 
 ## 6. Генерация
