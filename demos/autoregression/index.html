@@ -85,7 +85,12 @@
   .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
   .legend .tok { font-size: 12px; padding: 0 6px; }
 
-  .history-wrap { overflow-x: auto; }
+  /* Fixed height: the table gains a row per generated token, and in a
+     fixed-height iframe a growing table means either a big blank reserve
+     under the demo or a cut-off bottom. It scrolls to the newest row instead. */
+  .history-wrap { overflow: auto; height: 190px; border-bottom: 1px solid var(--line); }
+  .history thead th { position: sticky; top: 0; background: var(--bg); }
+  .history td.empty { color: var(--muted); padding: 10px 6px; border-bottom: 0; }
   table.history { border-collapse: collapse; width: 100%; font-size: 13px; }
   .history th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   .history td { padding: 4px 6px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
@@ -250,7 +255,18 @@
     o.append(chip(out, kindOf(out, true)));
     const c = document.createElement("td"); c.className = "cnt"; c.textContent = inputTokens.length;
     tr.append(n, inp, o, c);
+    historyEl.querySelector("td.empty")?.closest("tr").remove();
     historyEl.append(tr);
+    const box = historyEl.closest(".history-wrap");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function emptyHistoryRow() {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td"); td.className = "empty"; td.colSpan = 4;
+    td.textContent = "Здесь по строке на каждый шаг генерации.";
+    tr.append(td);
+    return tr;
   }
 
   function renderTotal() {
@@ -351,7 +367,7 @@
     document.querySelectorAll(".flyer").forEach((f) => f.remove());
     renderInput();
     probsEl.replaceChildren(Object.assign(document.createElement("span"), { className: "probs-empty", textContent: "Нажмите «Следующий токен»" }));
-    historyEl.replaceChildren();
+    historyEl.replaceChildren(emptyHistoryRow());
     modelEl.classList.remove("busy");
     modelWhat.textContent = "ждёт текст";
     statusEl.textContent = INTRO_MSG;
@@ -389,6 +405,13 @@
     pin(probsEl, STEPS.map((c) => () => renderProbs(c, 0)));
     const msgs = [INTRO_MSG, ...STEPS.flatMap((c, i) => [readingMsg(i + 1, i), pickedMsg(i + 1, c[0][0])])];
     pin(statusEl, msgs.map((m) => () => (statusEl.innerHTML = m)));
+    const longestTotal = () => {
+      const g = generated, r = totalRead;
+      generated = STEPS.map((c) => c[0][0]); totalRead = 999;
+      renderTotal();
+      generated = g; totalRead = r;
+    };
+    pin(totalEl, [longestTotal]);
     btnAuto.style.minWidth = "";
     const label = btnAuto.textContent;
     let w = 0;
