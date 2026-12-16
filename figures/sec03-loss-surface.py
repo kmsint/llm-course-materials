@@ -1,7 +1,7 @@
-"""Figure for course step 3.2.1 «Ликбез: производная — это наклон».
+"""Figure for course step 3.2.4 «Много ручек: градиент».
 
 Usage: python figures/sec03-loss-surface.py OUT_DIR
-Writes 01-derivative.surface.png: a toy loss of two knobs, f(w1, w2) = (w1 − 3)² + 2(w2 − 1)²,
+Writes 04-gradient.surface.png: a toy loss of two knobs, f(w1, w2) = (w1 − 3)² + 2(w2 − 1)²,
 as a 3D surface and as a top-down contour map. It extends the step's one-knob parabola
 f(w) = (w − 3)² to two knobs; the minimum is at (3, 1). Student-facing labels are Russian.
 """
@@ -65,9 +65,9 @@ def surface():
     fig.colorbar(cs, ax=ax2, shrink=0.85, label="потери")
 
     fig.tight_layout()
-    fig.savefig(OUT / "01-derivative.surface.png", dpi=150, bbox_inches="tight", facecolor="white")
+    fig.savefig(OUT / "04-gradient.surface.png", dpi=150, bbox_inches="tight", facecolor="white")
     plt.close(fig)
-    print("wrote", OUT / "01-derivative.surface.png")
+    print("wrote", OUT / "04-gradient.surface.png")
 
 
 surface()
