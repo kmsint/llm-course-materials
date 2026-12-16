@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Модель — функция с ручками</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --card:#f5f6f8; --line:#d9dce3; --good:#2e9e5b; --bad:#e4572e; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  h3 { font-size:15px; margin:14px 0 6px; color:var(--muted); font-weight:600; }
+  h3:first-child { margin-top:0; }
+  button { font:inherit; padding:7px 12px; border-radius:8px; border:0; background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#e6e8ee; color:var(--fg); }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .text { background:var(--card); border-radius:10px; padding:10px 12px; font:20px/1.9 ui-monospace,"SF Mono",Menlo,Consolas,monospace; letter-spacing:1px; word-break:break-all; }
+  .text span { display:inline-block; min-width:.8em; text-align:center; border-radius:4px; border-bottom:3px solid transparent; }
+  .text span.ctx { border-bottom-color:var(--fg); }
+  .text span.dim { opacity:.35; }
+  .legend { color:var(--muted); font-size:13px; margin-top:4px; min-height:2.6em; }
+  .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; }
+  @media (max-width:640px) { .cols { grid-template-columns:minmax(0,1fr); } p.msg { min-height:7.5em; } div.gen { min-height:4.8em; } }
+  .pick { gap:6px; }
+  .pick button { width:40px; padding:6px 0; background:#e6e8ee; color:var(--fg); font-family:ui-monospace,Menlo,Consolas,monospace; font-size:18px; }
+  .pick button[aria-pressed="true"] { background:var(--accent); color:#fff; }
+  .knob { display:grid; grid-template-columns:2.4em minmax(0,1fr) 3.4em; gap:8px; align-items:center; height:34px; }
+  .knob b { font:18px ui-monospace,Menlo,Consolas,monospace; text-align:center; }
+  .knob input { width:100%; accent-color:var(--accent); }
+  .knob span { font-variant-numeric:tabular-nums; text-align:right; font-size:14px; }
+  table { border-collapse:collapse; font:13px ui-monospace,Menlo,Consolas,monospace; width:100%; table-layout:fixed; }
+  th { color:var(--muted); font-weight:600; height:26px; }
+  td { height:34px; text-align:center; border:1px solid #fff; font-variant-numeric:tabular-nums; }
+  tr.sel td { outline:2px solid var(--fg); outline-offset:-1px; }
+  tr.sel th { color:var(--fg); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; margin-top:14px; }
+  .stat { background:var(--card); border-radius:10px; padding:8px 12px; }
+  .stat b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+  .stat > span { color:var(--muted); font-size:13px; }
+  .delta { font-size:14px; font-weight:600; margin-left:6px; }
+  .gen { background:var(--card); border-radius:10px; padding:8px 12px; min-height:3.3em; font:18px/1.5 ui-monospace,Menlo,Consolas,monospace; word-break:break-all; margin-top:8px; }
+  .msg { min-height:3em; margin:10px 0 0; color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<h3>Обучающий текст: цвет буквы — насколько модель ей «удивилась»</h3>
+<div class="text" id="text" aria-label="Обучающий текст"></div>
+<div class="legend" id="legend">Зелёная буква — модель её ждала, красная — удивилась. Подчёркнуты буквы, которые идут после выбранного контекста.</div>
+
+<div class="cols">
+  <div>
+    <h3>Контекст: какая буква сейчас</h3>
+    <div class="row pick" id="pick" role="group" aria-label="Текущая буква"></div>
+    <h3 id="knobs-title">Ручки строки</h3>
+    <div id="knobs"></div>
+  </div>
+  <div>
+    <h3>Вся модель: таблица вероятностей 7 × 7 (строка — текущая буква, столбец — следующая)</h3>
+    <table id="table" aria-label="Таблица вероятностей биграммной модели"></table>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><b><span id="loss">—</span><span class="delta" id="dloss"></span></b><span>потери: средняя кросс-энтропия</span></div>
+  <div class="stat"><b id="rowloss">—</b><span id="rowloss-label">вклад строки</span></div>
+  <div class="stat"><b>49</b><span>ручек в модели</span></div>
+</div>
+
+<div class="row" style="margin-top:12px">
+  <button id="uniform" type="button" class="secondary">Все поровну</button>
+  <button id="random" type="button" class="secondary">Случайно</button>
+  <button id="freq" type="button" class="secondary">Частоты из текста</button>
+  <button id="sample" type="button">Сгенерировать текст</button>
+</div>
+<div class="gen" id="gen" aria-live="polite">Здесь появится текст модели.</div>
+<p class="msg" id="msg"></p>
+
+<script>
+// The model: a bigram table over the 7 symbols of a joke sentence. 7 × 7 = 49 knobs.
+// Same model as the 84 × 84 table of the course step, just small enough to see whole.
+const TEXT = "мама мыла раму а рама мыла маму";
+const ABC = ["м", "а", "ы", "л", "р", "у", " "];
+const N = ABC.length, MAXK = 20;
+const show = c => c === " " ? "␣" : c;
+const idx = Object.fromEntries(ABC.map((c, i) => [c, i]));
+const PAIRS = [...TEXT].slice(1).map((c, i) => [idx[TEXT[i]], idx[c]]);
+
+// Knob = non-negative weight; the demo divides a row by its sum so the row adds up to 1.
+// The course step postpones that constraint to softmax (lesson 3.3).
+let K = Array.from({ length: N }, () => Array(N).fill(5));
+let cur = 0, lastLoss = null;
+
+function probs(r) {
+  const s = K[r].reduce((a, b) => a + b, 0);
+  return s === 0 ? Array(N).fill(1 / N) : K[r].map(k => k / s);
+}
+function surprise(a, b) { const p = probs(a)[b]; return p === 0 ? Infinity : -Math.log(p); }
+function loss() { return PAIRS.reduce((s, [a, b]) => s + surprise(a, b), 0) / PAIRS.length; }
+function rowLoss(r) { return PAIRS.filter(([a]) => a === r).reduce((s, [a, b]) => s + surprise(a, b), 0) / PAIRS.length; }
+const fmt = (x, d = 2) => !isFinite(x) ? "∞" : x.toFixed(d).replace(".", ",");
+
+// green (expected) → red (surprised); surprise is capped at 3 for colouring
+function heat(s) {
+  const t = Math.min(1, (isFinite(s) ? s : 3) / 3);
+  const h = 130 * (1 - t);
+  return `hsl(${h} 70% 82%)`;
+}
+function cellColor(p) { return `rgba(47,111,222,${(0.08 + 0.85 * p).toFixed(3)})`; }
+
+function buildPick() {
+  const box = document.getElementById("pick");
+  ABC.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = show(c);
+    b.setAttribute("aria-label", c === " " ? "пробел" : "буква " + c);
+    b.onclick = () => { cur = i; render(); };
+    box.appendChild(b);
+  });
+}
+function buildKnobs() {
+  const box = document.getElementById("knobs");
+  ABC.forEach((c, j) => {
+    const row = document.createElement("label"); row.className = "knob";
+    row.innerHTML = `<b>${show(c)}</b><input type="range" min="0" max="${MAXK}" step="1"><span></span>`;
+    const inp = row.querySelector("input");
+    inp.setAttribute("aria-label", "ручка для следующей буквы " + (c === " " ? "пробел" : c));
+    inp.oninput = () => { K[cur][j] = +inp.value; render(); };
+    box.appendChild(row);
+  });
+}
+function renderText() {
+  const box = document.getElementById("text");
+  box.innerHTML = "";
+  [...TEXT].forEach((c, i) => {
+    const s = document.createElement("span");
+    s.textContent = show(c);
+    if (i > 0) {
+      const a = idx[TEXT[i - 1]], b = idx[c], sp = surprise(a, b);
+      s.style.background = heat(sp);
+      s.title = `после «${show(TEXT[i - 1])}» → «${show(c)}»: вероятность ${fmt(probs(a)[b])}, удивление ${fmt(sp)}`;
+      if (a === cur) s.classList.add("ctx"); else s.classList.add("dim");
+    } else s.classList.add("dim");
+    box.appendChild(s);
+  });
+}
+function renderTable() {
+  const t = document.getElementById("table");
+  let h = "<tr><th></th>" + ABC.map(c => `<th>${show(c)}</th>`).join("") + "</tr>";
+  for (let r = 0; r < N; r++) {
+    const p = probs(r);
+    h += `<tr class="${r === cur ? "sel" : ""}"><th>${show(ABC[r])}</th>` +
+      p.map(x => `<td style="background:${cellColor(x)};color:${x > 0.55 ? "#fff" : "inherit"}">${fmt(x)}</td>`).join("") + "</tr>";
+  }
+  t.innerHTML = h;
+  t.querySelectorAll("tr").forEach((tr, i) => { if (i > 0) tr.onclick = () => { cur = i - 1; render(); }; });
+}
+function render() {
+  document.querySelectorAll("#pick button").forEach((b, i) => b.setAttribute("aria-pressed", i === cur));
+  document.getElementById("knobs-title").textContent = `Ручки строки «${show(ABC[cur])}»: какая буква пойдёт следующей`;
+  const p = probs(cur);
+  document.querySelectorAll("#knobs .knob").forEach((row, j) => {
+    row.querySelector("input").value = K[cur][j];
+    row.querySelector("span").textContent = fmt(p[j]);
+  });
+  renderText(); renderTable();
+  const L = loss();
+  document.getElementById("loss").textContent = fmt(L, 3);
+  const d = document.getElementById("dloss");
+  if (lastLoss !== null && isFinite(L) && isFinite(lastLoss) && Math.abs(L - lastLoss) > 5e-4) {
+    d.textContent = (L < lastLoss ? "▼ " : "▲ ") + fmt(Math.abs(L - lastLoss), 3);
+    d.style.color = L < lastLoss ? "var(--good)" : "var(--bad)";
+  } else d.textContent = "";
+  lastLoss = L;
+  document.getElementById("rowloss").textContent = fmt(rowLoss(cur), 3);
+  document.getElementById("rowloss-label").textContent = `из них приходится на строку «${show(ABC[cur])}»`;
+  message(L);
+}
+function message(L) {
+  const m = document.getElementById("msg");
+  const n = PAIRS.filter(([a]) => a === cur).length;
+  if (!isFinite(L)) m.textContent = "Потери бесконечны: какой-то ручке, нужной тексту, вы поставили ноль. Модель уверена, что такой пары не бывает, а в тексте она есть. Красная буква показывает где.";
+  else if (n === 0) m.textContent = `После «${show(ABC[cur])}» в тексте ничего не идёт, поэтому ручки этой строки на потери не влияют. Зато влияют на генерацию.`;
+  else m.textContent = `После «${show(ABC[cur])}» в тексте ${n} ${times(n)} идёт следующая буква. Крутите ручки так, чтобы подчёркнутые буквы зеленели: потери будут падать.`;
+}
+function times(n) {
+  const a = n % 10, b = n % 100;
+  return a === 1 && b !== 11 ? "раз" : a >= 2 && a <= 4 && (b < 12 || b > 14) ? "раза" : "раз";
+}
+function sample() {
+  let r = cur, out = show(ABC[r]);
+  for (let i = 0; i < 40; i++) {
+    const p = probs(r); let u = Math.random(), j = 0;
+    while (j < N - 1 && (u -= p[j]) > 0) j++;
+    r = j; out += ABC[r];
+  }
+  document.getElementById("gen").textContent = out;
+}
+
+document.getElementById("uniform").onclick = () => { K = K.map(r => r.map(() => 5)); render(); };
+document.getElementById("random").onclick = () => { K = K.map(r => r.map(() => 1 + Math.floor(Math.random() * MAXK))); render(); };
+document.getElementById("freq").onclick = () => {
+  // counts from the text, scaled to the knob range; rows that never occur stay as they are
+  K = K.map((row, a) => {
+    const c = Array(N).fill(0); PAIRS.forEach(([x, y]) => { if (x === a) c[y]++; });
+    const mx = Math.max(...c);
+    // integer factor keeps the ratios exact, so this really is the minimum of the loss
+    return mx === 0 ? row : c.map(v => v * Math.floor(MAXK / mx));
+  });
+  render();
+  document.getElementById("msg").textContent = "Это частоты из текста — лучшее положение ручек для этого текста. Ниже потерь не получится, сколько ни крутите. Попробуйте сдвинуть любую ручку и посмотрите на стрелку.";
+};
+document.getElementById("sample").onclick = sample;
+buildPick(); buildKnobs(); render();
+</script>
+</body>
+</html>
