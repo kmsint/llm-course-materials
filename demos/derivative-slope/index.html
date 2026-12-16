@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Производная — это наклон</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --ball:#e4572e; --good:#2e9e5b; --card:#f5f6f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  label.w { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  label.w input { flex:1; accent-color:var(--accent); }
+  .w-val { font-weight:700; min-width:3.4em; font-variant-numeric:tabular-nums; }
+  input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  canvas { width:100%; height:320px; display:block; background:var(--card); border-radius:10px; touch-action:none; cursor:grab; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin-top:10px; }
+  .stat { background:var(--card); border-radius:10px; padding:8px 12px; }
+  .stat b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:13px; }
+  .msg { min-height:3em; margin:10px 0 0; color:var(--muted); font-size:14px; }
+  @media (max-width:640px) { p.msg { min-height:4.5em; } }
+</style>
+</head>
+<body>
+<label class="w">Ручка w
+  <input id="w" type="range" min="-2" max="8" step="0.1" value="5" list="marks" aria-label="Значение параметра w">
+  <span class="w-val" id="wval"></span>
+</label>
+<datalist id="marks"><option value="1"></option><option value="3"></option><option value="5"></option></datalist>
+<canvas id="cv" aria-label="Парабола f(w) = (w − 3)², шарик в точке w, касательная и стрелка в сторону уменьшения потерь"></canvas>
+<div class="stats">
+  <div class="stat"><b id="sf">—</b><span>потери f(w) = (w − 3)²</span></div>
+  <div class="stat"><b id="sg">—</b><span>наклон по формуле 2(w − 3)</span></div>
+  <div class="stat"><b id="sn">—</b><span>прикидка: (f(w + 0,01) − f(w)) / 0,01</span></div>
+</div>
+<p class="msg" id="msg"></p>
+
+<script>
+// Same parabola and w-range as the gradient-descent demo of the next step, so the two read as one story;
+// the loss axis is tighter (max f = 25 here) so the bottom of the bowl is not flat.
+const f = w => (w - 3) ** 2, df = w => 2 * (w - 3);
+const X0 = -2, X1 = 8, Y0 = -4, Y1 = 26, PAD = 14, H_STEP = 0.01;
+// arrow length in units of w per unit of slope: |slope| ≤ 10 on this range → at most 3 units
+const ARROW = 0.3;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), inp = document.getElementById("w");
+const fmt = (x, d = 3) => (Math.abs(x) < 5e-4 ? 0 : x).toFixed(d).replace(".", ",").replace("-", "−");
+let w = +inp.value;
+
+function geom() {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) {
+    cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  }
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  const W = r.width, H = r.height;
+  return { W, H, X: x => PAD + (x - X0) / (X1 - X0) * (W - 2 * PAD), Y: y => H - PAD - (y - Y0) / (Y1 - Y0) * (H - 2 * PAD) };
+}
+function arrow(x1, y, x2, color) {
+  const dir = Math.sign(x2 - x1), head = Math.min(10, Math.abs(x2 - x1));
+  ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2 - dir * head * 0.8, y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y); ctx.lineTo(x2 - dir * head * 1.4, y - head * 0.8); ctx.lineTo(x2 - dir * head * 1.4, y + head * 0.8); ctx.closePath(); ctx.fill();
+}
+function draw() {
+  const { W, H, X, Y } = geom();
+  ctx.clearRect(0, 0, W, H);
+  // axis f = 0 with ticks at integer w
+  ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(PAD, Y(0)); ctx.lineTo(W - PAD, Y(0)); ctx.stroke();
+  ctx.fillStyle = "#8a8d96"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "center";
+  for (let x = X0; x <= X1; x++) {
+    ctx.beginPath(); ctx.moveTo(X(x), Y(0) - 3); ctx.lineTo(X(x), Y(0) + 3); ctx.stroke();
+    if (x % 2 === 1 || x === 3) ctx.fillText(String(x).replace("-", "−"), X(x), Y(0) + 16);
+  }
+  // parabola
+  ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 2; ctx.beginPath();
+  for (let i = 0; i <= 400; i++) {
+    const x = X0 + (X1 - X0) * i / 400, y = Math.min(Y1 + 5, f(x));
+    i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y));
+  }
+  ctx.stroke();
+  const g = df(w);
+  // drop line from the ball to the axis
+  ctx.strokeStyle = "#c9ccd4"; ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(w), Y(f(w))); ctx.lineTo(X(w), Y(0)); ctx.stroke();
+  // tangent: its slope is the derivative
+  const dx = 1.6;
+  ctx.strokeStyle = "#2f6fde"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.beginPath(); ctx.moveTo(X(w - dx), Y(f(w) - g * dx)); ctx.lineTo(X(w + dx), Y(f(w) + g * dx)); ctx.stroke();
+  ctx.setLineDash([]);
+  // arrow towards lower loss: direction −slope, length ∝ |slope|
+  if (Math.abs(g) > 1e-9) {
+    const ay = Y(0) - 14;
+    arrow(X(w), ay, X(w - ARROW * g), "#2e9e5b");
+    ctx.font = "13px system-ui, sans-serif"; ctx.textAlign = "left";
+    const label = "потери меньше", tw = ctx.measureText(label).width;
+    let tx = g > 0 ? X(w - ARROW * g) - 8 - tw : X(w - ARROW * g) + 8;
+    tx = Math.max(PAD + 2, Math.min(W - PAD - 2 - tw, tx));
+    ctx.fillStyle = "rgba(245,246,248,.92)"; ctx.fillRect(tx - 3, ay - 10, tw + 6, 18);
+    ctx.fillStyle = "#2e9e5b"; ctx.fillText(label, tx, ay + 4);
+  }
+  ctx.fillStyle = "#e4572e"; ctx.beginPath(); ctx.arc(X(w), Y(f(w)), 9, 0, 7); ctx.fill();
+}
+function show() {
+  document.getElementById("wval").textContent = fmt(w, 1);
+  document.getElementById("sf").textContent = fmt(f(w));
+  document.getElementById("sg").textContent = fmt(df(w));
+  document.getElementById("sn").textContent = fmt((f(w + H_STEP) - f(w)) / H_STEP);
+  const g = df(w), m = document.getElementById("msg");
+  if (Math.abs(g) < 1e-9) m.textContent = "Наклон нулевой: шарик на дне. Двигаться некуда, потери меньше не станут.";
+  else if (g > 0) m.textContent = `Наклон положительный: вправо потери растут, поэтому стрелка смотрит влево. Чем дальше от дна, тем круче склон и длиннее стрелка.`;
+  else m.textContent = `Наклон отрицательный: влево потери растут, поэтому стрелка смотрит вправо. Чем дальше от дна, тем круче склон и длиннее стрелка.`;
+  draw();
+}
+function setW(x) { w = Math.round(Math.min(X1, Math.max(X0, x)) * 10) / 10; inp.value = w; show(); }
+
+inp.oninput = () => setW(+inp.value);
+let drag = false;
+function fromPointer(e) { const r = cv.getBoundingClientRect(); setW(X0 + (e.clientX - r.left - PAD) / (r.width - 2 * PAD) * (X1 - X0)); }
+cv.addEventListener("pointerdown", e => { drag = true; cv.setPointerCapture(e.pointerId); fromPointer(e); });
+cv.addEventListener("pointermove", e => { if (drag) fromPointer(e); });
+cv.addEventListener("pointerup", () => { drag = false; });
+window.addEventListener("resize", draw);
+show();
+</script>
+</body>
+</html>
