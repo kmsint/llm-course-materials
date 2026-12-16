@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Нейрон с двумя входами: логические вентили</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --yes:#2e9e5b; --no:#d64541; --card:#f5f6f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  .tasks { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+  .tasks button, .solve { font:inherit; font-size:14px; padding:6px 12px; border-radius:8px; border:1px solid #c9ccd4; background:#fff; color:var(--fg); cursor:pointer; }
+  .tasks button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .solve:disabled { color:#a5a8b0; cursor:default; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .wrap { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start; }
+  label.k { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  label.k span.n { min-width:6.6em; }
+  label.k input { flex:1; min-width:0; accent-color:var(--accent); }
+  .k-val { font-weight:700; min-width:3em; text-align:right; font-variant-numeric:tabular-nums; }
+  canvas { width:100%; height:300px; display:block; background:var(--card); border-radius:10px; }
+  table { border-collapse:collapse; width:100%; margin-top:8px; font-variant-numeric:tabular-nums; font-size:15px; }
+  th, td { padding:4px 6px; text-align:center; border-bottom:1px solid #e3e5ea; }
+  th { color:var(--muted); font-weight:600; font-size:13px; }
+  td.ok { color:var(--yes); font-weight:700; } td.bad { color:var(--no); font-weight:700; }
+  .row { display:flex; align-items:center; gap:10px; margin-top:10px; }
+  .score { font-weight:700; }
+  p.msg { min-height:4.4em; margin:10px 0 0; color:var(--muted); font-size:14px; }
+  @media (max-width:640px) {
+    .wrap { grid-template-columns:1fr; }
+    canvas { height:260px; }
+    p.msg { min-height:7.4em; }
+  }
+</style>
+</head>
+<body>
+<div class="tasks" role="group" aria-label="Вентиль">
+  <button type="button" data-task="and" aria-pressed="true">И</button>
+  <button type="button" data-task="or" aria-pressed="false">ИЛИ</button>
+  <button type="button" data-task="nand" aria-pressed="false">НЕ-И</button>
+  <button type="button" data-task="xor" aria-pressed="false">Исключающее ИЛИ</button>
+</div>
+<div class="wrap">
+  <canvas id="cv" aria-label="Плоскость входов x₁, x₂ с четырьмя точками, разделяющая прямая нейрона и области, где он отвечает 1 и 0"></canvas>
+  <div>
+    <label class="k"><span class="n">Вес w₁</span><input id="w1" type="range" min="-3" max="3" step="0.1" value="1" aria-label="Вес w1"><span class="k-val" id="w1v"></span></label>
+    <label class="k"><span class="n">Вес w₂</span><input id="w2" type="range" min="-3" max="3" step="0.1" value="0" aria-label="Вес w2"><span class="k-val" id="w2v"></span></label>
+    <label class="k"><span class="n">Смещение b</span><input id="b" type="range" min="-3" max="3" step="0.1" value="-0.5" aria-label="Смещение b"><span class="k-val" id="bv"></span></label>
+    <table aria-label="Таблица истинности">
+      <thead><tr><th>x₁</th><th>x₂</th><th>z = w₁x₁ + w₂x₂ + b</th><th>выход</th><th>нужно</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    <div class="row"><span>Верно: <span class="score" id="score"></span></span><button type="button" class="solve" id="solve">Показать решение</button></div>
+  </div>
+</div>
+<p class="msg" id="msg"></p>
+
+<script>
+// One neuron with two inputs and the step activation: output 1 when z = w1·x1 + w2·x2 + b > 0, else 0.
+// The line z = 0 splits the plane; AND/OR/NAND fit one line, XOR does not (at most 3 of 4). Lesson 3.3, step 3.
+// The «Показать решение» weights are the ones the step text uses.
+const TASKS = {
+  and:  { name: "И",  out: [0, 0, 0, 1], sol: [1, 1, -1.5], text: "«И»: 1, только когда оба входа равны 1." },
+  or:   { name: "ИЛИ", out: [0, 1, 1, 1], sol: [1, 1, -0.5], text: "«ИЛИ»: 1, когда хотя бы один вход равен 1." },
+  nand: { name: "НЕ-И", out: [1, 1, 1, 0], sol: [-1, -1, 1.5], text: "«НЕ-И»: всегда 1, кроме случая, когда оба входа равны 1." },
+  xor:  { name: "Исключающее ИЛИ", out: [0, 1, 1, 0], sol: null, text: "«Исключающее ИЛИ»: 1, когда входы разные." },
+};
+const PTS = [[0, 0], [0, 1], [1, 0], [1, 1]];
+// Start: the vertical line x1 = 0.5. It solves none of the four gates, so every task starts unsolved.
+const START = [1, 0, -0.5];
+const L = -0.6, R = 1.6;   // the plane shown: x1, x2 ∈ [−0.6, 1.6]
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const ins = ["w1", "w2", "b"].map(id => document.getElementById(id));
+const fmt = (x, d = 1) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d).replace(".", ",").replace("-", "−");
+let task = "and";
+
+function geom() {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  const W = r.width, H = r.height, S = Math.min(W - 40, H - 40), ox = (W - S) / 2 + 10, oy = (H - S) / 2 - 6;
+  return { W, H, S, ox, oy, X: x => ox + (x - L) / (R - L) * S, Y: y => oy + (R - y) / (R - L) * S };
+}
+function draw() {
+  const { W, H, S, ox, oy, X, Y } = geom(), [w1, w2, b] = ins.map(i => +i.value), t = TASKS[task];
+  ctx.clearRect(0, 0, W, H);
+  // regions: the square clipped by the half-plane z > 0 (green) and by z ≤ 0 (red)
+  const z = ([x, y]) => w1 * x + w2 * y + b, sq = [[L, L], [R, L], [R, R], [L, R]];
+  for (const [inside, color] of [[v => v > 0, "rgba(46,158,91,.16)"], [v => !(v > 0), "rgba(214,69,65,.10)"]]) {
+    const poly = [];
+    sq.forEach((a, i) => {
+      const c = sq[(i + 1) % 4], za = z(a), zc = z(c);
+      if (inside(za)) poly.push(a);
+      if (inside(za) !== inside(zc)) { const t = za / (za - zc); poly.push([a[0] + t * (c[0] - a[0]), a[1] + t * (c[1] - a[1])]); }
+    });
+    if (!poly.length) continue;
+    ctx.fillStyle = color; ctx.beginPath();
+    poly.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
+    ctx.closePath(); ctx.fill();
+  }
+  // axes and labels
+  ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(L), Y(0)); ctx.lineTo(X(R), Y(0)); ctx.moveTo(X(0), Y(L)); ctx.lineTo(X(0), Y(R)); ctx.stroke();
+  ctx.fillStyle = "#6b6b70"; ctx.font = "13px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("0", X(0), oy + S + 16); ctx.fillText("1", X(1), oy + S + 16); ctx.fillText("x₁ →", X(R) - 14, oy + S + 16);
+  ctx.textAlign = "right"; ctx.fillText("0", ox - 4, Y(0) + 4); ctx.fillText("1", ox - 4, Y(1) + 4); ctx.fillText("x₂", ox - 4, Y(R) + 10);
+  // the line w1·x1 + w2·x2 + b = 0, clipped to the square
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, S, S); ctx.clip();
+  ctx.strokeStyle = "#2f6fde"; ctx.lineWidth = 2.5; ctx.setLineDash([7, 4]); ctx.beginPath();
+  if (Math.abs(w2) > 1e-9) { const yAt = x => -(w1 * x + b) / w2; ctx.moveTo(X(L - 1), Y(yAt(L - 1))); ctx.lineTo(X(R + 1), Y(yAt(R + 1))); }
+  else if (Math.abs(w1) > 1e-9) { const x0 = -b / w1; ctx.moveTo(X(x0), Y(L - 1)); ctx.lineTo(X(x0), Y(R + 1)); }
+  ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+  // the four inputs: colour = what is needed, ring = the neuron is wrong there
+  PTS.forEach(([x1, x2], k) => {
+    const need = t.out[k], got = w1 * x1 + w2 * x2 + b > 0 ? 1 : 0;
+    ctx.fillStyle = need ? "#2e9e5b" : "#d64541";
+    ctx.beginPath(); ctx.arc(X(x1), Y(x2), 10, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(String(need), X(x1), Y(x2) + 4);
+    if (got !== need) { ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(x1), Y(x2), 15, 0, 7); ctx.stroke(); }
+  });
+}
+function show() {
+  const [w1, w2, b] = ins.map(i => +i.value), t = TASKS[task];
+  ["w1v", "w2v", "bv"].forEach((id, k) => document.getElementById(id).textContent = fmt([w1, w2, b][k]));
+  let ok = 0, rows = "";
+  PTS.forEach(([x1, x2], k) => {
+    const z = w1 * x1 + w2 * x2 + b, got = z > 0 ? 1 : 0, need = t.out[k], good = got === need;
+    ok += good;
+    rows += `<tr><td>${x1}</td><td>${x2}</td><td>${fmt(z)}</td><td class="${good ? "ok" : "bad"}">${got}</td><td>${need}</td></tr>`;
+  });
+  document.getElementById("tb").innerHTML = rows;
+  document.getElementById("score").textContent = `${ok} из 4`;
+  document.getElementById("solve").disabled = !t.sol;
+  let m = t.text + " ";
+  if (ok === 4) m += "Готово: прямая отделила единицы от нулей. Выход 1 по ту сторону прямой, где z > 0 (зелёная область).";
+  else if (task === "xor" && ok === 3) m += "3 из 4 — больше одному нейрону не получить. Единицы стоят в противоположных углах, и одна прямая их от нулей не отделит. Почему так всегда, разберём в следующих шагах.";
+  else if (task === "xor") m += "Попробуйте провести прямую так, чтобы обе единицы оказались в зелёной области, а оба нуля — в красной.";
+  else m += "Двигайте прямую весами и смещением, пока все четыре точки не окажутся в области своего цвета. Обведены точки, где нейрон ошибается.";
+  document.getElementById("msg").textContent = m;
+  draw();
+}
+document.querySelectorAll(".tasks button").forEach(btn => btn.onclick = () => {
+  task = btn.dataset.task;
+  document.querySelectorAll(".tasks button").forEach(o => o.setAttribute("aria-pressed", String(o === btn)));
+  START.forEach((v, k) => ins[k].value = v); show();
+});
+document.getElementById("solve").onclick = () => { const s = TASKS[task].sol; if (s) { s.forEach((v, k) => ins[k].value = v); show(); } };
+ins.forEach(i => i.oninput = show);
+window.addEventListener("resize", draw);
+show();
+</script>
+</body>
+</html>

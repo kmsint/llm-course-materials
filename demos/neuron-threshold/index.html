@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Нейрон с одним входом: где проходит граница</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --yes:#2e9e5b; --no:#d64541; --card:#f5f6f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  .tasks { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  .tasks button { font:inherit; font-size:14px; padding:6px 12px; border-radius:8px; border:1px solid #c9ccd4; background:#fff; color:var(--fg); cursor:pointer; }
+  .tasks button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .task { color:var(--muted); font-size:14px; margin:0 0 8px; min-height:2.9em; }
+  label.k { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  label.k span.n { min-width:6.2em; }
+  label.k input { flex:1; accent-color:var(--accent); }
+  .k-val { font-weight:700; min-width:3.2em; text-align:right; font-variant-numeric:tabular-nums; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  canvas { width:100%; height:300px; display:block; background:var(--card); border-radius:10px; margin-top:4px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .stat { background:var(--card); border-radius:10px; padding:8px 12px; }
+  .stat b { display:block; font-size:19px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .stat span { color:var(--muted); font-size:13px; }
+  p.msg { min-height:3em; margin:10px 0 0; color:var(--muted); font-size:14px; }
+  @media (max-width:640px) {
+    p.task { min-height:4.4em; }
+    p.msg { min-height:7.4em; }
+    .stat b { font-size:17px; }
+    .stat { padding:6px 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="tasks" role="group" aria-label="Задача">
+  <button type="button" data-task="exam" aria-pressed="true">Экзамен</button>
+  <button type="button" data-task="coffee" aria-pressed="false">Кофе</button>
+  <button type="button" data-task="sugar" aria-pressed="false">Сахар</button>
+</div>
+<p class="task" id="task"></p>
+<label class="k"><span class="n">Вес w</span>
+  <input id="w" type="range" min="-4" max="4" step="0.1" value="1" aria-label="Вес w">
+  <span class="k-val" id="wval"></span>
+</label>
+<label class="k"><span class="n">Смещение b</span>
+  <input id="b" type="range" min="-16" max="16" step="0.1" value="0" aria-label="Смещение b">
+  <span class="k-val" id="bval"></span>
+</label>
+<canvas id="cv" aria-label="Ось входа x с точками задачи, график выхода нейрона tanh(w·x + b) и граница, где выход меняет знак"></canvas>
+<div class="stats">
+  <div class="stat"><b id="sz">—</b><span>сумма нейрона</span></div>
+  <div class="stat"><b id="sx">—</b><span>граница: z = 0</span></div>
+  <div class="stat"><b id="sk">—</b><span>точек верно</span></div>
+</div>
+<p class="msg" id="msg"></p>
+
+<script>
+// One neuron with one input: z = w·x + b, output tanh(z); the answer is read by its sign («да» when z > 0).
+// The decision boundary is the single point x = −b/w, which is the whole point of the demo: one neuron cuts
+// the axis once, so the «Сахар» task (yes only in the middle) cannot be solved. Lesson 3.3, step 2.
+const TASKS = {
+  exam: { text: "x — сколько часов вы готовились к экзамену. Нейрон должен ответить «да» (сдадите) для зелёных точек и «нет» для красных.",
+          axis: "часы подготовки", pts: [[0.5,0],[1,0],[1.5,0],[2,0],[2.5,0],[3.5,1],[4,1],[5,1],[6,1],[7,1]] },
+  coffee: { text: "x — сколько чашек кофе вы выпили за день. «Да» — уснёте вовремя. Теперь «да» слева: подумайте, какой знак нужен весу.",
+          axis: "чашек кофе", pts: [[0,1],[1,1],[2,1],[3,0],[4,0],[5,0],[6,0],[7,0]] },
+  sugar: { text: "x — ложек сахара в чае. «Да» — вкусно, и это только середина: без сахара пресно, много — приторно.",
+          axis: "ложек сахара", pts: [[0,0],[1,0],[2,1],[3,1],[4,1],[5,0],[6,0],[7,0],[8,0]] },
+};
+const X0 = -0.5, X1 = 8.5, Y0 = -1.35, Y1 = 1.35, PADX = 14, PADT = 14, PADB = 34;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const wIn = document.getElementById("w"), bIn = document.getElementById("b");
+const fmt = (x, d = 1) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d).replace(".", ",").replace("-", "−");
+let task = "exam";
+
+// Best score any single threshold can get: «да» to the right of a cut, or to the left, or everywhere/nowhere.
+function bestPossible(pts) {
+  const xs = pts.map(p => p[0]).sort((a, b) => a - b), cuts = [xs[0] - 1, ...xs.map((x, i) => (x + (xs[i + 1] ?? x + 2)) / 2)];
+  let best = 0;
+  for (const c of cuts) for (const s of [1, -1]) best = Math.max(best, pts.filter(([x, y]) => ((s * (x - c) > 0) ? 1 : 0) === y).length);
+  return best;
+}
+function geom() {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  const W = r.width, H = r.height;
+  return { W, H, X: x => PADX + (x - X0) / (X1 - X0) * (W - 2 * PADX), Y: y => PADT + (Y1 - y) / (Y1 - Y0) * (H - PADT - PADB) };
+}
+function draw() {
+  const { W, H, X, Y } = geom(), w = +wIn.value, b = +bIn.value, t = TASKS[task];
+  ctx.clearRect(0, 0, W, H);
+  // background: where the neuron says «да» (z > 0) and «нет»; one boundary, so at most two bands
+  const band = (a, c, yes) => { if (c <= a) return; ctx.fillStyle = yes ? "rgba(46,158,91,.12)" : "rgba(214,69,65,.09)"; ctx.fillRect(X(a), PADT, X(c) - X(a), H - PADT - PADB); };
+  if (w === 0) band(X0, X1, b > 0);
+  else { const xb = Math.min(X1, Math.max(X0, -b / w)); band(X0, xb, w < 0); band(xb, X1, w > 0); }
+  // axes: output 0 line, ±1 guides, x ticks
+  ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(PADX, Y(0)); ctx.lineTo(W - PADX, Y(0)); ctx.stroke();
+  ctx.setLineDash([2, 4]);
+  for (const v of [1, -1]) { ctx.beginPath(); ctx.moveTo(PADX, Y(v)); ctx.lineTo(W - PADX, Y(v)); ctx.stroke(); }
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#8a8d96"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left";
+  // labels sit clear of the points (radius 7, ring 11) that lie on the ±1 lines
+  ctx.fillText("да (+1)", PADX + 4, Y(1) - 13); ctx.fillText("нет (−1)", PADX + 4, Y(-1) + 22);
+  ctx.textAlign = "center";
+  for (let x = 0; x <= 8; x++) ctx.fillText(String(x), X(x), H - PADB + 16);
+  ctx.fillText(t.axis + " x →", W / 2, H - 4);
+  // neuron output tanh(w·x + b)
+  ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 2; ctx.beginPath();
+  for (let i = 0; i <= 400; i++) { const x = X0 + (X1 - X0) * i / 400, y = Math.tanh(w * x + b); i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)); }
+  ctx.stroke();
+  // boundary x = −b/w
+  if (w !== 0) {
+    const xb = -b / w;
+    if (xb > X0 && xb < X1) {
+      ctx.strokeStyle = "#2f6fde"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(X(xb), PADT); ctx.lineTo(X(xb), H - PADB); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  // points at their targets: «да» at +1, «нет» at −1; a wrong answer gets a ring
+  for (const [x, y] of t.pts) {
+    const yes = w * x + b > 0, ok = (yes ? 1 : 0) === y, cy = Y(y ? 1 : -1);
+    ctx.fillStyle = y ? "#2e9e5b" : "#d64541";
+    ctx.beginPath(); ctx.arc(X(x), cy, 7, 0, 7); ctx.fill();
+    if (!ok) { ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(x), cy, 11, 0, 7); ctx.stroke(); }
+  }
+}
+function show() {
+  const w = +wIn.value, b = +bIn.value, t = TASKS[task];
+  document.getElementById("wval").textContent = fmt(w);
+  document.getElementById("bval").textContent = fmt(b);
+  document.getElementById("task").textContent = t.text;
+  document.getElementById("sz").textContent = `z = ${fmt(w)}·x ${b < 0 ? "−" : "+"} ${fmt(Math.abs(b))}`;
+  const k = t.pts.filter(([x, y]) => ((w * x + b > 0) ? 1 : 0) === y).length, n = t.pts.length, best = bestPossible(t.pts);
+  document.getElementById("sk").textContent = `${k} из ${n}`;
+  let m;
+  if (w === 0) {
+    document.getElementById("sx").textContent = "нет";
+    m = "Вес ноль: нейрон не смотрит на вход и всем отвечает одно и то же. Смещение решает, что именно.";
+  } else {
+    const xb = -b / w;
+    document.getElementById("sx").textContent = `x = ${fmt(xb, 2)}`;
+    const side = w > 0 ? "правее" : "левее";
+    if (k === n) m = `Все точки на месте. Нейрон отвечает «да» ${side} границы x = ${fmt(xb, 2)}: вес решает, с какой стороны «да», а смещение двигает границу.`;
+    else if (task === "sugar" && k === best) m = `${k} из ${n} — больше одному нейрону не получить. У него одна граница: «да» либо слева от неё, либо справа. А здесь «да» посередине, и нужны две границы.`;
+    else m = `Нейрон отвечает «да» ${side} границы x = ${fmt(xb, 2)}. Двигайте смещение, чтобы сдвинуть границу, и меняйте знак веса, чтобы поменять стороны местами. Обведены точки, где нейрон ошибается.`;
+  }
+  document.getElementById("msg").textContent = m;
+  draw();
+}
+document.querySelectorAll(".tasks button").forEach(btn => btn.onclick = () => {
+  task = btn.dataset.task;
+  document.querySelectorAll(".tasks button").forEach(o => o.setAttribute("aria-pressed", String(o === btn)));
+  wIn.value = 1; bIn.value = 0; show();
+});
+wIn.oninput = bIn.oninput = show;
+window.addEventListener("resize", draw);
+show();
+</script>
+</body>
+</html>
