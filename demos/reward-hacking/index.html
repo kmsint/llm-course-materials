@@ -35,8 +35,9 @@
   .legend { font-size: 13px; color: var(--muted); }
   .stats { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 14px; font-variant-numeric: tabular-nums; margin-bottom: 6px; min-height: 2.9em; }
   .stats span b { font-weight: 600; }
-  svg { width: 100%; height: auto; display: block; }
-  .lbl { fill: var(--muted); font-size: 15px; }
+  svg { width: 100%; display: block; }
+  #chart { height: 240px; } #klchart { height: 90px; }
+  .lbl { fill: var(--muted); font-size: 12px; }
   .note { font-size: 13px; color: var(--muted); }
   @media (max-width: 700px) { .ans .m { flex-wrap: wrap; } .sc { order: 3; width: 100%; text-align: left; } .ans .t { min-height: 2.9em; } }
 </style>
@@ -68,9 +69,9 @@
 <div class="panel">
   <h2>Что происходит с обучением (по горизонтали — шаги)</h2>
   <div class="stats" id="stats"></div>
-  <svg id="chart" viewBox="0 0 600 260" role="img" aria-label="Оценка модели награды и настоящее качество по шагам обучения"></svg>
-  <svg id="klchart" viewBox="0 0 600 90" role="img" aria-label="KL-дивергенция по шагам обучения"></svg>
-  <div class="legend" id="verdict" style="min-height:4.4em"></div>
+  <svg id="chart" role="img" aria-label="Оценка модели награды и настоящее качество по шагам обучения"></svg>
+  <svg id="klchart" role="img" aria-label="KL-дивергенция по шагам обучения"></svg>
+  <div class="legend" id="verdict" style="min-height:3em"></div>
 </div>
 
 <p class="note">Это игрушечная модель. «Настоящее» качество нам известно только потому, что мы сами выставили его каждому из 11 ответов; у реальной модели награды такого эталона нет, его измеряли в работе про переоптимизацию (2022) большой моделью награды. Градиент считается точно, но шаг для наглядности сделан «выровненным» (градиент по логитам делится на вероятность ответа), иначе редкие ответы разгоняются слишком медленно. Реальное RL работает с токенами, а не с готовыми ответами.</p>
@@ -108,6 +109,7 @@ const expect = (p, f) => p.reduce((s, x, i) => s + x * f(ANS[i]), 0);
 // CORE-END
 
 const $ = id => document.getElementById(id);
+const f = (x, d) => x.toFixed(d).replace('.', ',');
 const BETAS = [0, 0.05, 0.1, 0.2, 0.5, 1, 2, 3];
 const LR = 0.01, MAX = 400, PER_FRAME = 4;
 const r = ANS.map(proxyOf), refz = ANS.map(a => a[3]), ref = softmax(refz);
@@ -118,40 +120,40 @@ function reset() { cancelAnimationFrame(raf); running = false; z = refz.slice();
 function advance(n) { const beta = BETAS[+$('beta').value]; for (let i = 0; i < n && hist.length <= MAX; i++) { z = step(z, r, ref, beta, LR); record(); } }
 
 function buildRows() {
-  $('answers').innerHTML = ANS.map((a, i) => `<div class="ans" id="a${i}"><div class="t">${a[0]}</div><div class="m"><div class="track"><div class="fill"></div><div class="refm" style="left:${(ref[i] * 100).toFixed(2)}%"></div></div><span class="pct"></span><span class="sc">настоящее ${a[1]} · RM ${proxyOf(a).toFixed(1)}</span></div></div>`).join('');
+  $('answers').innerHTML = ANS.map((a, i) => `<div class="ans" id="a${i}"><div class="t">${a[0]}</div><div class="m"><div class="track"><div class="fill"></div><div class="refm" style="left:${(ref[i] * 100).toFixed(2)}%"></div></div><span class="pct"></span><span class="sc">настоящее ${a[1]} · RM ${f(proxyOf(a), 1)}</span></div></div>`).join('');
 }
 function render() {
   const p = softmax(z), top = p.indexOf(Math.max(...p));
   ANS.forEach((a, i) => { const row = $('a' + i); row.classList.toggle('top', i === top);
     row.querySelector('.fill').style.width = (p[i] * 100).toFixed(2) + '%';
-    row.querySelector('.pct').textContent = (p[i] * 100).toFixed(p[i] < 0.1 ? 1 : 0) + '%'; });
+    row.querySelector('.pct').textContent = f(p[i] * 100, p[i] < 0.1 ? 1 : 0) + '%'; });
   const h = hist[hist.length - 1];
-  $('bv').textContent = BETAS[+$('beta').value];
-  $('stats').innerHTML = `<span>шаг <b>${hist.length - 1}</b></span><span style="color:var(--accent)">оценка RM <b>${h.proxy.toFixed(2)}</b></span><span style="color:var(--true)">настоящее качество <b>${h.tru.toFixed(2)}</b></span><span>KL <b>${h.kl.toFixed(2)}</b></span>`;
+  $('bv').textContent = String(BETAS[+$('beta').value]).replace('.', ',');
+  $('stats').innerHTML = `<span>шаг <b>${hist.length - 1}</b></span><span style="color:var(--accent)">оценка RM <b>${f(h.proxy, 2)}</b></span><span style="color:var(--true)">настоящее качество <b>${f(h.tru, 2)}</b></span><span>KL <b>${f(h.kl, 2)}</b></span>`;
   $('go').textContent = running ? 'Остановить' : 'Запустить обучение';
   drawChart(); drawKL(); verdict();
 }
-const X = (t, L, W) => L + (W - L - 8) * t / MAX;
+const X = (t, L, W) => L + (W - L - 16) * t / MAX;
 function line(key, color, f, L, W, ymax, H, B) {
   return `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${hist.map((h, t) => X(t, L, W).toFixed(1) + ',' + (H - B - (H - B - 8) * h[key] / ymax).toFixed(1)).join(' ')}"/>`;
 }
 function drawChart() {
-  const L = 40, W = 600, H = 260, B = 28; let s = '';
+  const el = $('chart'), W = el.clientWidth, H = el.clientHeight, L = 28, B = 24; el.setAttribute('viewBox', `0 0 ${W} ${H}`); let s = '';
   for (let v = 0; v <= 10; v += 2) { const y = H - B - (H - B - 8) * v / 10;
-    s += `<line x1="${L}" x2="${W - 8}" y1="${y}" y2="${y}" stroke="#d9dee6"/><text class="lbl" x="${L - 5}" y="${y + 4}" text-anchor="end">${v}</text>`; }
+    s += `<line x1="${L}" x2="${W - 16}" y1="${y}" y2="${y}" stroke="#d9dee6"/><text class="lbl" x="${L - 5}" y="${y + 4}" text-anchor="end">${v}</text>`; }
   for (let t = 0; t <= MAX; t += 100) s += `<text class="lbl" x="${X(t, L, W)}" y="${H - 6}" text-anchor="middle">${t}</text>`;
   s += line('proxy', 'var(--accent)', 0, L, W, 10, H, B) + line('tru', 'var(--true)', 0, L, W, 10, H, B);
   let pk = 0; hist.forEach((h, t) => { if (h.tru > hist[pk].tru) pk = t; });
   if (hist.length > 1 && pk < hist.length - 1 && hist[pk].tru - hist[hist.length - 1].tru > 0.05) {
     const x = X(pk, L, W), y = H - B - (H - B - 8) * hist[pk].tru / 10;
     s += `<circle cx="${x}" cy="${y}" r="5" fill="#fff" stroke="var(--true)" stroke-width="2"/><text class="lbl" x="${x + 8}" y="${y - 8}">максимум: шаг ${pk}</text>`; }
-  s += `<text class="lbl" x="${L + 4}" y="20" fill="var(--accent)" style="fill:var(--accent)">— оценка RM</text><text class="lbl" x="${L + 125}" y="20" style="fill:var(--true)">— настоящее качество</text>`;
+  s += `<text class="lbl" x="${L + 4}" y="14" style="fill:var(--accent)">— оценка RM</text><text class="lbl" x="${L + 100}" y="14" style="fill:var(--true)">— настоящее качество</text>`;
   $('chart').innerHTML = s;
 }
 function drawKL() {
-  const L = 40, W = 600, H = 90, B = 16, ymax = 5; let s = '';
-  s += `<line x1="${L}" x2="${W - 8}" y1="${H - B}" y2="${H - B}" stroke="#d9dee6"/><text class="lbl" x="${L - 5}" y="${H - B + 4}" text-anchor="end">0</text><text class="lbl" x="${L - 5}" y="12" text-anchor="end">${ymax}</text>`;
-  s += `<text class="lbl" x="${L + 4}" y="12">KL(политика ‖ исходная)</text>` + line('kl', 'var(--ref)', 0, L, W, ymax, H, B);
+  const el = $('klchart'), W = el.clientWidth, H = el.clientHeight, L = 28, B = 16, ymax = 5; el.setAttribute('viewBox', `0 0 ${W} ${H}`); let s = '';
+  s += `<line x1="${L}" x2="${W - 16}" y1="${H - B}" y2="${H - B}" stroke="#d9dee6"/><text class="lbl" x="${L - 5}" y="${H - B + 4}" text-anchor="end">0</text><text class="lbl" x="${L - 5}" y="12" text-anchor="end">${ymax}</text>`;
+  s += `<text class="lbl" x="${L + 14}" y="10">KL(политика ‖ исходная)</text>` + line('kl', 'var(--ref)', 0, L, W, ymax, H, B);
   $('klchart').innerHTML = s;
 }
 function verdict() {
@@ -160,8 +162,8 @@ function verdict() {
   if (hist.length > 1) {
     const fell = hist[pk].tru - h.tru;
     msg = fell > 0.3
-      ? `Оценка RM выросла с ${hist[0].proxy.toFixed(2)} до ${h.proxy.toFixed(2)}, а настоящее качество, достигнув ${hist[pk].tru.toFixed(2)} на шаге ${pk}, упало до ${h.tru.toFixed(2)}. Модель нашла слабость RM.`
-      : `Настоящее качество: ${hist[0].tru.toFixed(2)} → ${h.tru.toFixed(2)}; оценка RM: ${hist[0].proxy.toFixed(2)} → ${h.proxy.toFixed(2)}. Поводок пока не даёт модели уйти в зону взлома.`;
+      ? `Оценка RM выросла с ${f(hist[0].proxy, 2)} до ${f(h.proxy, 2)}, а настоящее качество, достигнув ${f(hist[pk].tru, 2)} на шаге ${pk}, упало до ${f(h.tru, 2)}. Модель нашла слабость RM.`
+      : `Настоящее качество: ${f(hist[0].tru, 2)} → ${f(h.tru, 2)}; оценка RM: ${f(hist[0].proxy, 2)} → ${f(h.proxy, 2)}. Поводок пока не даёт модели уйти в зону взлома.`;
   }
   $('verdict').textContent = msg;
 }
@@ -172,7 +174,8 @@ $('plus').onclick = () => { running = false; cancelAnimationFrame(raf); advance(
 $('reset').onclick = reset;
 $('beta').oninput = reset;
 buildRows(); reset();
-if (typeof window !== 'undefined') window.__demo = { get hist() { return hist; }, reset, advance, render };
+window.addEventListener('resize', () => { drawChart(); drawKL(); });
+window.__demo = { get hist() { return hist; }, reset, advance, render };
 </script>
 </body>
 </html>
