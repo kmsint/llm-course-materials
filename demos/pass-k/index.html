@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pass@k и pass^k</title>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --ok: #2e8b57; --ok-bg: #d8f0e2; --bad: #c0392b; --bad-bg: #f6d9d5; --accent: #e8710a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 18px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 14px; }
+  .ctl label b { font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; }
+  .ctl .hint { font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--accent); }
+  button:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  button:disabled { opacity: .4; cursor: default; }
+  svg { width: 100%; height: auto; display: block; }
+  .axis { stroke: var(--line); }
+  .lbl { fill: var(--muted); font-size: 11px; }
+  .legend { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .read { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .read div { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+  .read b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .read .a b { color: var(--ok); } .read .h b { color: var(--accent); }
+  .log { display: grid; grid-template-columns: 1.5em repeat(5, minmax(0, 40px)) 3.2em 3.6em; gap: 4px; align-items: center; margin-top: 10px; justify-content: start; }
+  .log .hd { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.2; }
+  .cell { width: 100%; height: 38px; padding: 0; border-radius: 6px; font-size: 18px; font-weight: 700; }
+  .cell.y { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
+  .cell.n { background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); }
+  .log .tn { font-weight: 700; text-align: center; }
+  .log .s, .log .e { text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .log .e { font-weight: 700; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cmp div { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; min-height: 5.6em; }
+  .cmp b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .cmp .good b { color: var(--ok); } .cmp .naive b { color: var(--bad); }
+  .verdict { margin-top: 8px; font-size: 14px; min-height: 3em; }
+  @media (max-width: 420px) { .cmp div, .read div { padding: 6px 8px; } }
+</style>
+</head>
+<body>
+<h1>pass@k и pass^k</h1>
+<p class="sub">Игрушечная модель: каждая попытка агента удаётся с вероятностью p, попытки независимы (оговорка из урока 17.8: в жизни это не всегда так).</p>
+
+<div class="panel">
+  <h2>1. Одна задача, вероятность известна</h2>
+  <div class="controls">
+    <div class="ctl">
+      <label for="p">Вероятность успеха одной попытки p <b id="pv"></b></label>
+      <input id="p" type="range" min="0" max="1" step="0.01" value="0.9">
+    </div>
+    <div class="ctl">
+      <label for="k">Число попыток k <b id="kv"></b></label>
+      <input id="k" type="range" min="1" max="20" step="1" value="8">
+    </div>
+  </div>
+  <svg id="chart" viewBox="0 0 600 276" role="img" aria-label="Графики pass@k и pass^k в зависимости от k"></svg>
+  <div class="legend">Зелёная кривая — pass@k, «хотя бы одна из k попыток»; оранжевая — pass^k, «все k попыток». Точки — выбранное k.</div>
+  <div class="read">
+    <div class="a">хотя бы одна из <span class="kk"></span>: pass@<span class="kk"></span><b id="ra"></b></div>
+    <div class="h">все <span class="kk"></span> подряд: pass^<span class="kk"></span><b id="rh"></b></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>2. Журнал запусков, вероятность неизвестна</h2>
+  <div class="ctl">
+    <label for="k2">Считаем pass^k для k = <b id="k2v"></b></label>
+    <input id="k2" type="range" min="1" max="5" step="1" value="2">
+    <div class="hint">Каждую задачу запускали 5 раз (№1–№5 — номера запусков). Нажимайте на клетки: ✓ — успех, ✗ — неудача.</div>
+  </div>
+  <div class="cmp" style="margin-top:10px">
+    <div class="good">по задачам, потом среднее: C(s,k)/C(n,k)<b id="good"></b></div>
+    <div class="naive">общая доля p̂ в степени k: p̂<sup>k</sup><b id="naive"></b><span id="phat"></span></div>
+  </div>
+  <div class="verdict" id="verdict"></div>
+  <div class="legend">Левое число — подсчёт из урока: у каждой задачи считаются пары запусков, потом берётся среднее. Правое — «короткий путь» с общей долей успеха.</div>
+  <div class="log" id="log"></div>
+  <div class="row" style="margin-top:10px">
+    <button class="ghost" id="add" type="button">+ задача</button>
+    <button class="ghost" id="del" type="button">− задача</button>
+    <button class="ghost" id="pre1" type="button">Пример из урока</button>
+    <button class="ghost" id="pre2" type="button">Одна задача, 3 из 5</button>
+    <button class="ghost" id="pre3" type="button">Три одинаковые задачи, 3 из 5</button>
+  </div>
+</div>
+
+<script>
+// ---- core (checked by a node script, kept free of DOM access) ----
+// CORE-BEGIN
+function comb(n, r) { if (r < 0 || r > n) return 0; let c = 1; for (let i = 1; i <= r; i++) c = c * (n - r + i) / i; return Math.round(c); }
+const passAtK = (p, k) => 1 - Math.pow(1 - p, k);
+const passHatK = (p, k) => Math.pow(p, k);
+// one task launched n times, s successes: C(s,k) / C(n,k)
+const taskPassHat = (s, n, k) => comb(s, k) / comb(n, k);
+// log = list of tasks, each a list of booleans; mean over tasks of per-task estimates
+function logPassHat(log, k) { return log.reduce((a, runs) => a + taskPassHat(runs.filter(Boolean).length, runs.length, k), 0) / log.length; }
+// shortcut: overall success rate, then power
+function naivePassHat(log, k) {
+  let s = 0, n = 0; log.forEach(r => { s += r.filter(Boolean).length; n += r.length; });
+  return Math.pow(s / n, k);
+}
+// CORE-END
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const OK = '#2e8b57', ACC = '#e8710a';
+  const pct = v => {
+    const x = v * 100;
+    if (x > 99.95 && x < 100) return x >= 99.995 ? '≈100%' : x.toFixed(2).replace('.', ',') + '%';
+    if (x > 0 && x < 0.05) return '<0,1%';
+    return x.toFixed(1).replace('.', ',') + '%';
+  };
+  const num = v => v.toFixed(2).replace('.', ',');
+
+  // ---- panel 1 ----
+  function draw() {
+    const p = +$('p').value, k = +$('k').value;
+    $('pv').textContent = num(p); $('kv').textContent = k;
+    document.querySelectorAll('.kk').forEach(e => e.textContent = k);
+    $('ra').textContent = pct(passAtK(p, k)); $('rh').textContent = pct(passHatK(p, k));
+    const W = Math.round(Math.max(320, Math.min(600, $('chart').clientWidth || 600))), H = 276, L = 40, R = 12, T = 12, B = 42;
+    $('chart').setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const x = i => L + (i - 1) / 19 * (W - L - R), y = v => T + (1 - v) * (H - T - B);
+    let s = '';
+    for (let v = 0; v <= 1.0001; v += 0.25) s += `<line class="axis" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 100)}%</text>`;
+    (W < 450 ? [1, 5, 10, 15, 20] : [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20]).forEach(i => s += `<text class="lbl" x="${x(i)}" y="${H - 22}" text-anchor="middle">${i}</text>`);
+    s += `<text class="lbl" x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">число попыток k</text>`;
+    const pts = f => Array.from({ length: 20 }, (_, i) => x(i + 1) + ',' + y(f(p, i + 1))).join(' ');
+    s += `<polyline fill="none" stroke="${OK}" stroke-width="2.5" points="${pts(passAtK)}"/>`;
+    s += `<polyline fill="none" stroke="${ACC}" stroke-width="2.5" points="${pts(passHatK)}"/>`;
+    s += `<line x1="${x(k)}" x2="${x(k)}" y1="${T}" y2="${H - B}" stroke="#5d6878" stroke-dasharray="3 4"/>`;
+    s += `<circle cx="${x(k)}" cy="${y(passAtK(p, k))}" r="6" fill="${OK}"/><circle cx="${x(k)}" cy="${y(passHatK(p, k))}" r="6" fill="${ACC}"/>`;
+    $('chart').innerHTML = s;
+  }
+
+  // ---- panel 2 ----
+  const N = 5, NAMES = 'ABCDEF';
+  let log = [[1, 1, 1, 1, 1], [1, 0, 0, 0, 0]].map(r => r.map(Boolean));
+  function render() {
+    const k = +$('k2').value; $('k2v').textContent = k;
+    const g = $('log'); g.innerHTML = '';
+    const hd = t => { const d = document.createElement('div'); d.className = 'hd'; d.textContent = t; g.appendChild(d); };
+    hd(''); for (let j = 1; j <= N; j++) hd('№' + j); hd('успехов'); hd('pass^' + k);
+    log.forEach((runs, i) => {
+      const tn = document.createElement('div'); tn.className = 'tn'; tn.textContent = NAMES[i]; g.appendChild(tn);
+      runs.forEach((v, j) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'cell ' + (v ? 'y' : 'n');
+        b.textContent = v ? '✓' : '✗'; b.setAttribute('aria-pressed', v);
+        b.setAttribute('aria-label', `задача ${NAMES[i]}, запуск ${j + 1}: ${v ? 'успех' : 'неудача'}`);
+        b.addEventListener('click', () => { log[i][j] = !log[i][j]; render(); });
+        g.appendChild(b);
+      });
+      const s = runs.filter(Boolean).length;
+      const sd = document.createElement('div'); sd.className = 's'; sd.textContent = s + ' из ' + N; g.appendChild(sd);
+      const ed = document.createElement('div'); ed.className = 'e'; ed.textContent = num(taskPassHat(s, N, k)); g.appendChild(ed);
+    });
+    const good = logPassHat(log, k), naive = naivePassHat(log, k);
+    let S = 0; log.forEach(r => S += r.filter(Boolean).length);
+    $('good').textContent = pct(good); $('naive').textContent = pct(naive);
+    $('phat').textContent = `p̂ = ${S}/${log.length * N} = ${num(S / (log.length * N))}`;
+    const d = Math.abs(good - naive);
+    $('verdict').textContent = d < 0.0005 ? 'Оба способа дали одно число.'
+      : (good < naive ? 'Короткий путь завышает надёжность на ' : 'Короткий путь занижает надёжность на ') + (d * 100).toFixed(1).replace('.', ',') + ' п. п.';
+    $('add').disabled = log.length >= 6; $('del').disabled = log.length <= 1;
+  }
+  const setLog = rows => { log = rows.map(r => r.map(Boolean)); render(); };
+  $('add').addEventListener('click', () => { if (log.length < 6) { log.push([1, 1, 0, 1, 1].map(Boolean)); render(); } });
+  $('del').addEventListener('click', () => { if (log.length > 1) { log.pop(); render(); } });
+  $('pre1').addEventListener('click', () => setLog([[1, 1, 1, 1, 1], [1, 0, 0, 0, 0]]));
+  $('pre2').addEventListener('click', () => setLog([[1, 0, 1, 1, 0]]));
+  $('pre3').addEventListener('click', () => setLog([[1, 0, 1, 1, 0], [0, 1, 1, 0, 1], [1, 1, 0, 1, 0]]));
+  $('k2').addEventListener('input', render);
+  ['p', 'k'].forEach(id => $(id).addEventListener('input', draw));
+  window.addEventListener('resize', draw);
+  draw(); render();
+})();
+</script>
+</body>
+</html>
