@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Эмерджентность и метрика</title>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --soft: #2f7dd1; --sharp: #d9480f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 10px; align-items: center; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .sl { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 260px; }
+  .sl input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .sl b { font-variant-numeric: tabular-nums; min-width: 2.2em; text-align: right; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  svg { display: block; width: 100%; height: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; margin: 8px 0 0; }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .metrics { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px 20px; margin: 12px 0 8px; font-size: 14px; }
+  @media (max-width: 520px) { .metrics { grid-template-columns: minmax(0,1fr); } }
+  .metrics b { font-variant-numeric: tabular-nums; }
+  .status { padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 5.8em; font-size: 14px; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+  .note a { color: var(--soft); }
+</style>
+</head>
+<body>
+<h1>Скачок или иллюзия метрики?</h1>
+<p class="sub">Одна и та же плавно растущая способность, измеренная двумя способами. Игрушечная модель: качество каждой цифры растёт с размером модели гладко.</p>
+
+<div class="controls">
+  <label class="sl">Цифр в ответе <b id="n-val">8</b>
+    <input type="range" id="n" min="1" max="12" step="1" value="8" aria-label="Число цифр в ответе"></label>
+  <button class="primary" id="reveal">Показать «все цифры верны»</button>
+</div>
+
+<div class="panel">
+  <svg id="chart" viewBox="0 0 640 300" role="img" aria-label="Доля верных ответов в зависимости от размера модели"></svg>
+  <div class="legend">
+    <span><i style="background:var(--soft)"></i>мягкая метрика: доля верных цифр</span>
+    <span><i style="background:var(--sharp)"></i>жёсткая метрика: все цифры верны целиком</span>
+  </div>
+</div>
+
+<div class="metrics">
+  <span>Мягкая метрика достигает 50% при <b id="m-soft">—</b> параметров</span>
+  <span>«Все цифры верны» — при <b id="m-sharp">—</b></span>
+  <span style="grid-column:1/-1">Когда каждая цифра верна в 90% случаев, весь ответ верен в <b id="m-ans">—</b></span>
+</div>
+<div class="status" id="status"></div>
+<p class="note">Иллюстрация довода статьи <a href="https://arxiv.org/abs/2304.15004" target="_blank" rel="noopener">Schaeffer et al., 2023</a>, а не их данные. Допущения как у авторов: вероятность верной цифры p = exp(−L), потери L падают степенным законом с размером модели, цифры верны независимо друг от друга. Здесь L = (N / 10⁶)^(−1/3), числа подобраны для наглядности и не измерены ни на какой модели. У настоящих моделей ошибки по цифрам не независимы.</p>
+
+<script>
+(() => {
+  // CORE START
+  const ALPHA = 1 / 3, N0 = 1e6;               // toy loss law: L(N) = (N / N0)^(-ALPHA)
+  const lossCE = N => Math.pow(N / N0, -ALPHA);
+  const pDigit = N => Math.exp(-lossCE(N));    // probability that one digit is right
+  const allCorrect = (N, n) => Math.pow(pDigit(N), n);  // exact match of n digits, independent digits
+  const softScore = N => pDigit(N);            // expected share of right digits
+  // model size at which exact-match accuracy equals q: p^n = q  =>  L = -ln(q)/n
+  const sizeAt = (q, n) => N0 * Math.pow(-Math.log(q) / n, -1 / ALPHA);
+  const answerAt = (pd, n) => Math.pow(pd, n);   // whole answer right when each digit is right with probability pd
+  // CORE END
+
+  const $ = id => document.getElementById(id);
+  let W = 640, H = 300;
+  const L = 44, R = 16, T = 12, B = 40;
+  const X0 = 6, X1 = 12;                       // log10 of model size
+  const px = lx => L + (lx - X0) / (X1 - X0) * (W - L - R);
+  const py = v => T + (1 - v) * (H - T - B);
+  const NS = "http://www.w3.org/2000/svg";
+  let revealed = false;
+
+  function path(f, color, dash) {
+    let d = "";
+    for (let i = 0; i <= 120; i++) {
+      const lx = X0 + (X1 - X0) * i / 120;
+      d += (i ? "L" : "M") + px(lx).toFixed(1) + " " + py(f(Math.pow(10, lx))).toFixed(1);
+    }
+    return `<path d="${d}" fill="none" stroke="${color}" stroke-width="3" ${dash ? 'stroke-dasharray="6 4"' : ""}/>`;
+  }
+  function human(x) {
+    if (x >= 1e12) return (x / 1e12).toFixed(1).replace(".", ",") + " трлн";
+    if (x >= 1e9) return (x / 1e9).toFixed(1).replace(".", ",") + " млрд";
+    return (x / 1e6).toFixed(1).replace(".", ",") + " млн";
+  }
+
+  function render() {
+    W = $("chart").parentNode.clientWidth - 24 || 640; H = W < 500 ? 270 : 300;
+    $("chart").setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const n = +$("n").value;
+    $("n-val").textContent = n;
+    let s = "";
+    for (let v = 0; v <= 1.0001; v += 0.25) {
+      s += `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}" stroke="#e3e7ee"/>` +
+           `<text x="${L - 6}" y="${py(v) + 4}" text-anchor="end" font-size="12" fill="#5d6878">${Math.round(v * 100)}%</text>`;
+    }
+    const lab = { 6: "1 млн", 7: "10 млн", 8: "100 млн", 9: "1 млрд", 10: "10 млрд", 11: "100 млрд", 12: "1 трлн" };
+    for (let lx = X0; lx <= X1; lx++) {
+      if (W < 500 && lx % 2) continue;
+      s += `<text x="${px(lx)}" y="${H - 20}" text-anchor="${lx === X1 ? "end" : "middle"}" font-size="12" fill="#5d6878">${lab[lx]}</text>`;
+    }
+    s += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle" font-size="12" fill="#5d6878">размер модели, параметров (лог. шкала)</text>`;
+    s += path(softScore, "#2f7dd1", false);
+    if (revealed) s += path(x => allCorrect(x, n), "#d9480f", false);
+    else s += `<text x="${(L + W - R) / 2}" y="${py(0.5)}" text-anchor="middle" font-size="14" fill="#5d6878">Угадайте форму «все цифры верны» при n = ${n}</text>`;
+    $("chart").innerHTML = s;
+    $("m-soft").textContent = human(sizeAt(0.5, 1));
+    $("m-sharp").textContent = revealed ? human(sizeAt(0.5, n)) + " (в " + Math.round(sizeAt(0.5, n) / sizeAt(0.5, 1)) + " раз больше)" : "?";
+    $("m-ans").textContent = revealed ? Math.round(answerAt(0.9, n) * 100) + "%" : "?";
+    $("status").textContent = !revealed
+      ? "Синяя кривая уже видна: цифры отвечаются всё лучше, плавно. Поставьте n = 8 и угадайте, как будет выглядеть оценка «ответ засчитан, только если верны все 8 цифр». Потом нажмите кнопку."
+      : n === 1
+        ? "При одной цифре «все цифры верны» совпадает с обычной точностью: кривые слились. Увеличивайте n и смотрите, как оранжевая кривая отрывается от синей."
+        : `Синяя кривая не изменилась. Оранжевая — та же способность, но ответ засчитывается только если верны все ${n} цифр: p в степени ${n}. Пока отдельные цифры угадываются плохо, целый ответ почти не получается никогда, поэтому модели поменьше выглядят «полностью неспособными», а потом оценка начинает расти. При n = ${n} кривая просто уехала вправо: на ту же оценку нужна модель в ${Math.round(sizeAt(0.5, n) / sizeAt(0.5, 1))} раз больше. Ничего нового в модели не появилось, поменялась только линейка.`;
+  }
+  $("n").addEventListener("input", render);
+  $("reveal").addEventListener("click", () => { revealed = true; $("reveal").disabled = true; render(); });
+  window.addEventListener("resize", render);
+  window.__core = { pDigit, allCorrect, sizeAt, answerAt };
+  render();
+})();
+</script>
+</body>
+</html>
