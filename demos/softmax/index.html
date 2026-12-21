@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Softmax: сдвиг, масштаб и градиент</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --up:#2e9e5b; --down:#e8710a; --card:#f5f6f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  button { font:inherit; font-size:14px; padding:6px 12px; border-radius:8px; border:1px solid #c9ccd4; background:#fff; color:var(--fg); cursor:pointer; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .knobs { background:var(--card); border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+  label.k { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  label.k:last-child { margin-bottom:0; }
+  label.k span.n { min-width:9.2em; }
+  label.k input { flex:1; min-width:0; accent-color:var(--accent); }
+  .k-val { font-weight:700; min-width:3.6em; text-align:right; font-variant-numeric:tabular-nums; }
+  .sym { border-bottom:1px solid #e3e5ea; padding:8px 0; }
+  .sym:last-of-type { border-bottom:0; }
+  .head { display:flex; align-items:center; gap:10px; }
+  .head label.pick { display:flex; align-items:center; gap:6px; min-width:3.4em; font-weight:700; font-size:18px; cursor:pointer; }
+  .head input[type=radio] { accent-color:var(--accent); width:18px; height:18px; margin:0; }
+  .head input[type=range] { flex:1; min-width:0; accent-color:var(--accent); }
+  .zv { min-width:8.4em; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); font-size:14px; }
+  .zv b { color:var(--fg); }
+  .bars { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; margin-top:4px; }
+  .cap { font-size:12.5px; color:var(--muted); display:flex; justify-content:space-between; gap:6px; }
+  .cap b { color:var(--fg); font-variant-numeric:tabular-nums; }
+  .track { position:relative; height:16px; background:#e9ebf0; border-radius:4px; overflow:hidden; }
+  .fill { position:absolute; top:0; bottom:0; left:0; background:var(--accent); border-radius:4px 0 0 4px; }
+  .ghost { position:absolute; top:-2px; bottom:-2px; width:3px; background:var(--fg); }
+  .gtrack .mid { position:absolute; left:50%; top:0; bottom:0; width:1px; background:#9a9da6; }
+  .gtrack .fill { border-radius:0; }
+  .tot { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 16px; margin-top:8px; font-size:15px; }
+  .tot b { font-variant-numeric:tabular-nums; }
+  .legend { font-size:12.5px; color:var(--muted); margin:6px 0 0; }
+  p.msg { min-height:4.4em; margin:8px 0 0; color:var(--muted); font-size:14px; }
+  .note { font-size:12.5px; color:var(--muted); margin:6px 0 0; }
+  @media (max-width:640px) {
+    label.k span.n { min-width:6.2em; }
+    .zv { min-width:6.4em; font-size:13px; }
+    .bars { gap:8px; }
+    p.msg { min-height:7.4em; }
+  }
+</style>
+</head>
+<body>
+<div class="knobs">
+  <label class="k"><span class="n">Прибавить ко всем</span><input id="shift" type="range" min="-10" max="10" step="0.5" value="0" aria-label="Прибавить ко всем логитам одно и то же число"><span class="k-val" id="shiftv"></span></label>
+  <label class="k"><span class="n">Умножить все</span><input id="scale" type="range" min="-1" max="1" step="0.05" value="0" aria-label="Умножить все логиты на одно число (от одной десятой до десяти)"><span class="k-val" id="scalev"></span></label>
+</div>
+
+<div id="rows"></div>
+
+<div class="tot">
+  <span>Удивление <b id="loss"></b></span>
+  <span>Сумма вероятностей <b id="sum"></b></span>
+  <button type="button" id="reset">Вернуть 2, 1, 0</button>
+</div>
+<p class="legend">Чёрная метка на столбике — вероятность до ручек «прибавить» и «умножить». Градиент — производная удивления по логиту: зелёный — спуск поднимет логит, оранжевый — опустит.</p>
+<p class="msg" id="msg"></p>
+<p class="note">Игрушечная модель: три символа вместо 84, логиты задаёте вы.</p>
+
+<script>
+// Softmax over a few logits, the surprise −ln p_k of the correct symbol and its gradient with respect to the logits
+// (p_i for the others, p_k − 1 for the correct one). Lesson 3.3, steps «Softmax» and «Почему именно экспонента».
+// The core is plain functions between the markers (a node check script evaluates exactly this block).
+// CORE-START
+function softmax(z) {
+  const m = Math.max(...z), e = z.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0);
+  return e.map(v => v / s);
+}
+function surprise(z, k) {           // −ln p_k = −z_k + ln Σ e^z, computed stably
+  const m = Math.max(...z);
+  return -z[k] + m + Math.log(z.reduce((a, v) => a + Math.exp(v - m), 0));
+}
+function gradient(z, k) {           // d(−ln p_k)/dz_i = p_i − [i = k]
+  return softmax(z).map((p, i) => p - (i === k ? 1 : 0));
+}
+function applyKnobs(base, shift, t) { // z = 10^t · base + shift
+  const m = Math.pow(10, t);
+  return base.map(v => m * v + shift);
+}
+// CORE-END
+
+const SYMS = ["о", "е", "а"], BASE0 = [2, 1, 0];
+let base = BASE0.slice(), correct = 0;
+const fmt = (x, d = 1) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d).replace(".", ",").replace("-", "−");
+function fmtP(p) {
+  if (p === 0) return "0";
+  if (p < 0.00001) return "< 0,00001";
+  if (p < 0.0005 || p > 0.9995) return fmt(p, 5);
+  return fmt(p, 3);
+}
+const rows = document.getElementById("rows");
+rows.innerHTML = SYMS.map((s, i) => `<div class="sym">
+  <div class="head">
+    <label class="pick"><input type="radio" name="ok" value="${i}" aria-label="Правильный символ «${s}»"${i === 0 ? " checked" : ""}>${s}</label>
+    <input type="range" min="-5" max="5" step="0.1" value="${BASE0[i]}" data-i="${i}" aria-label="Логит символа «${s}»">
+    <span class="zv" id="z${i}"></span>
+  </div>
+  <div class="bars">
+    <div><div class="cap"><span>вероятность</span><b id="p${i}"></b></div><div class="track"><div class="fill" id="pf${i}"></div><div class="ghost" id="pg${i}"></div></div></div>
+    <div><div class="cap"><span id="gl${i}"></span><b id="g${i}"></b></div><div class="track gtrack"><div class="mid"></div><div class="fill" id="gf${i}"></div></div></div>
+  </div>
+</div>`).join("");
+const sh = document.getElementById("shift"), sc = document.getElementById("scale");
+
+function show() {
+  const shift = +sh.value, t = +sc.value, m = Math.pow(10, t);
+  const z = applyKnobs(base, shift, t), p = softmax(z), g = gradient(z, correct), p0 = softmax(base);
+  document.getElementById("shiftv").textContent = (shift > 0 ? "+" : "") + fmt(shift);
+  document.getElementById("scalev").textContent = Math.abs(t) < 1e-9 ? "×1" : t > 0 ? "×" + fmt(m, m < 9.95 ? 1 : 0) : "÷" + fmt(1 / m, 1 / m < 9.95 ? 1 : 0);
+  SYMS.forEach((s, i) => {
+    document.getElementById("z" + i).innerHTML = `было ${fmt(base[i])} → <b>${fmt(z[i])}</b>`;
+    document.getElementById("p" + i).textContent = fmtP(p[i]);
+    document.getElementById("pf" + i).style.width = (p[i] * 100) + "%";
+    document.getElementById("pg" + i).style.left = `calc(${p0[i] * 100}% - 1.5px)`;
+    const isK = i === correct, f = document.getElementById("gf" + i);
+    document.getElementById("gl" + i).textContent = isK ? "p − 1 (правильный)" : "p";
+    document.getElementById("g" + i).textContent = (g[i] < 0 ? "▲ " : g[i] > 0 ? "▼ " : "") + fmt(g[i], 3);
+    f.style.background = g[i] < 0 ? "var(--up)" : "var(--down)";
+    f.style.left = g[i] < 0 ? (50 + g[i] * 50) + "%" : "50%";
+    f.style.width = Math.abs(g[i]) * 50 + "%";
+  });
+  document.getElementById("loss").textContent = "−ln p = " + fmt(surprise(z, correct), 3);
+  document.getElementById("sum").textContent = fmt(p.reduce((a, b) => a + b, 0), 3);
+  let msg;
+  if (Math.abs(shift) > 0 && Math.abs(t) < 1e-9) msg = "Вы прибавили ко всем логитам одно и то же число, а метки остались на месте: вероятности те же. Важна только разница между логитами.";
+  else if (t > 0.1) msg = "Разницы между логитами выросли, и softmax стал жёстче: почти вся вероятность у самого большого логита. Если правильный символ не самый большой, его градиент близок к −1.";
+  else if (t < -0.1) msg = "Разницы сжаты, и вероятности почти сравнялись: softmax «размазывает» их. Одного логита уже мало, чтобы выиграть.";
+  else msg = "Сначала угадайте, потом двигайте: что станет с вероятностями, если прибавить ко всем 5? А если умножить все логиты на 10? Правильный символ выбирайте кружком слева.";
+  document.getElementById("msg").textContent = msg;
+}
+document.querySelectorAll(".head input[type=range]").forEach(r => r.oninput = () => { base[+r.dataset.i] = +r.value; show(); });
+document.querySelectorAll("input[name=ok]").forEach(r => r.onchange = () => { correct = +r.value; show(); });
+sh.oninput = sc.oninput = show;
+document.getElementById("reset").onclick = () => {
+  base = BASE0.slice(); sh.value = 0; sc.value = 0;
+  document.querySelectorAll(".head input[type=range]").forEach(r => r.value = BASE0[+r.dataset.i]);
+  show();
+};
+show();
+</script>
+</body>
+</html>

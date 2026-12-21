@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>XOR: два скрытых нейрона перекладывают точки</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --yes:#2e9e5b; --no:#d64541; --card:#f5f6f8; --h1:#8e44ad; --h2:#e8710a; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  .acts { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:10px; }
+  .acts .lab { color:var(--muted); font-size:14px; margin-right:2px; }
+  .acts button, .solve { font:inherit; font-size:14px; padding:6px 12px; border-radius:8px; border:1px solid #c9ccd4; background:#fff; color:var(--fg); cursor:pointer; }
+  .acts button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .solve:disabled { color:#a5a8b0; cursor:default; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .plots { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
+  .plot h2 { font-size:14px; margin:0 0 4px; font-weight:600; }
+  canvas { width:100%; height:290px; display:block; background:var(--card); border-radius:10px; }
+  .ctl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-top:10px; }
+  .ctl h3 { font-size:14px; margin:0 0 4px; font-weight:700; }
+  .ctl h3.c1 { color:var(--h1); } .ctl h3.c2 { color:var(--h2); } .ctl h3.c3 { color:var(--accent); }
+  label.k { display:flex; align-items:center; gap:6px; margin-bottom:4px; font-size:14px; }
+  label.k span.n { min-width:2.3em; }
+  label.k input { flex:1; min-width:0; accent-color:var(--accent); }
+  .k-val { font-weight:700; min-width:2.9em; text-align:right; font-variant-numeric:tabular-nums; }
+  .row { display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; }
+  .score { font-weight:700; }
+  p.msg { min-height:5.8em; margin:8px 0 0; color:var(--muted); font-size:14px; }
+  .note { font-size:12.5px; color:var(--muted); margin:6px 0 0; }
+  @media (max-width:640px) {
+    .plots { grid-template-columns:1fr; }
+    canvas { height:270px; }
+    .ctl { grid-template-columns:1fr; gap:8px; }
+    p.msg { min-height:10em; }
+  }
+</style>
+</head>
+<body>
+<div class="acts" role="group" aria-label="Функция активации">
+  <span class="lab">Активация:</span>
+  <button type="button" data-act="step" aria-pressed="true">ступенька</button>
+  <button type="button" data-act="tanh" aria-pressed="false">tanh</button>
+  <button type="button" data-act="none" aria-pressed="false">нет</button>
+</div>
+<div class="plots">
+  <div class="plot"><h2>Входы: плоскость (x₁, x₂)</h2><canvas id="cvA" aria-label="Плоскость входов с четырьмя точками, прямыми двух скрытых нейронов и областью, где сеть отвечает 1"></canvas></div>
+  <div class="plot"><h2>Скрытый слой: плоскость (h₁, h₂)</h2><canvas id="cvB" aria-label="Те же четыре точки после скрытого слоя и прямая выходного нейрона"></canvas></div>
+</div>
+<div class="ctl">
+  <div><h3 class="c1">Скрытый нейрон h₁</h3>
+    <label class="k"><span class="n">w₁</span><input data-p="0" type="range" min="-6" max="6" step="0.1" aria-label="Вес w1 нейрона h1"><span class="k-val"></span></label>
+    <label class="k"><span class="n">w₂</span><input data-p="1" type="range" min="-6" max="6" step="0.1" aria-label="Вес w2 нейрона h1"><span class="k-val"></span></label>
+    <label class="k"><span class="n">b</span><input data-p="2" type="range" min="-6" max="6" step="0.1" aria-label="Смещение нейрона h1"><span class="k-val"></span></label></div>
+  <div><h3 class="c2">Скрытый нейрон h₂</h3>
+    <label class="k"><span class="n">w₁</span><input data-p="3" type="range" min="-6" max="6" step="0.1" aria-label="Вес w1 нейрона h2"><span class="k-val"></span></label>
+    <label class="k"><span class="n">w₂</span><input data-p="4" type="range" min="-6" max="6" step="0.1" aria-label="Вес w2 нейрона h2"><span class="k-val"></span></label>
+    <label class="k"><span class="n">b</span><input data-p="5" type="range" min="-6" max="6" step="0.1" aria-label="Смещение нейрона h2"><span class="k-val"></span></label></div>
+  <div><h3 class="c3">Выходной нейрон y</h3>
+    <label class="k"><span class="n">v₁</span><input data-p="6" type="range" min="-6" max="6" step="0.1" aria-label="Вес при h1 выходного нейрона"><span class="k-val"></span></label>
+    <label class="k"><span class="n">v₂</span><input data-p="7" type="range" min="-6" max="6" step="0.1" aria-label="Вес при h2 выходного нейрона"><span class="k-val"></span></label>
+    <label class="k"><span class="n">c</span><input data-p="8" type="range" min="-6" max="6" step="0.1" aria-label="Смещение выходного нейрона"><span class="k-val"></span></label></div>
+</div>
+<div class="row"><span>Верно: <span class="score" id="score"></span></span><button type="button" class="solve" id="solve">Показать решение</button></div>
+<p class="msg" id="msg"></p>
+<p class="note">Игрушечная сеть: 2 входа, 2 скрытых нейрона, 1 выходной. Ответ сети — 1, если z выходного нейрона больше нуля.</p>
+
+<script>
+// Two-layer network for XOR: h = f(W x + b), y_z = v·h + c, the answer is 1 when y_z > 0 (for step, tanh and none alike).
+// Lesson 3.3, steps «Исключающее ИЛИ» and «Многослойная сеть». SOLUTION_STEP is the hand-picked network from the step text.
+// The core is plain functions between the markers (a node check script evaluates exactly this block).
+// CORE-START
+const PTS = [[0, 0], [0, 1], [1, 0], [1, 1]], NEED = [0, 1, 1, 0];
+const ACT = {
+  step: z => (z > 0 ? 1 : 0),
+  tanh: z => Math.tanh(z),
+  none: z => z,
+};
+// p = [w11, w12, b1, w21, w22, b2, v1, v2, c]
+function hidden(p, act, [x1, x2]) {
+  const f = ACT[act];
+  return [f(p[0] * x1 + p[1] * x2 + p[2]), f(p[3] * x1 + p[4] * x2 + p[5])];
+}
+function outZ(p, act, x) {
+  const [h1, h2] = hidden(p, act, x);
+  return p[6] * h1 + p[7] * h2 + p[8];
+}
+function score(p, act) {
+  return PTS.filter((x, k) => (outZ(p, act, x) > 0 ? 1 : 0) === NEED[k]).length;
+}
+// Without activation the net is one neuron: z = a·x1 + c·x2 + d.
+function collapse(p) {
+  return [p[6] * p[0] + p[7] * p[3], p[6] * p[1] + p[7] * p[4], p[6] * p[2] + p[7] * p[5] + p[8]];
+}
+const SOLUTION_STEP = [1, 1, -0.5, -1, -1, 1.5, 1, 1, -1.5];      // OR, NAND, AND: the step text
+const SOLUTION_TANH = SOLUTION_STEP.map((v, i) => (i < 6 ? 4 * v : v)); // the same lines, hidden slopes ×4: tanh ≈ step
+// CORE-END
+
+const START = [1, 0, -0.5, 0, 1, -0.5, 1, 1, -0.5];  // the lines x1 = 0.5 and x2 = 0.5: 3 of 4 with the step
+const SOLS = { step: SOLUTION_STEP, tanh: SOLUTION_TANH, none: null };
+let act = "step";
+const ins = [...document.querySelectorAll("input[data-p]")];
+ins.forEach((el, i) => el.value = START[i]);
+const fmt = (x, d = 1) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d).replace(".", ",").replace("-", "−");
+const params = () => ins.map(i => +i.value);
+const cvA = document.getElementById("cvA"), cvB = document.getElementById("cvB");
+
+function setup(cv, lo, hi) {
+  const ctx = cv.getContext("2d"), r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  const W = r.width, H = r.height, S = Math.min(W - 40, H - 40), ox = (W - S) / 2 + 10, oy = (H - S) / 2 - 6;
+  return { ctx, W, H, S, ox, oy, lo, hi, X: x => ox + (x - lo) / (hi - lo) * S, Y: y => oy + (hi - y) / (hi - lo) * S };
+}
+function axes(g, nx, ny) {
+  const { ctx, W, H, S, ox, oy, lo, hi, X, Y } = g;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(lo), Y(0)); ctx.lineTo(X(hi), Y(0)); ctx.moveTo(X(0), Y(lo)); ctx.lineTo(X(0), Y(hi)); ctx.stroke();
+  ctx.fillStyle = "#6b6b70"; ctx.font = "13px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("0", X(0), oy + S + 16); ctx.fillText("1", X(1), oy + S + 16); ctx.fillText(nx, X(hi) - 12, oy + S + 16);
+  ctx.textAlign = "right"; ctx.fillText("0", ox - 4, Y(0) + 4); ctx.fillText("1", ox - 4, Y(1) + 4); ctx.fillText(ny, ox - 4, Y(hi) + 10);
+}
+function line(g, a, b, c, color, dashed) {   // a·u + b·v + c = 0, clipped to the plot square
+  const { ctx, X, Y, ox, oy, S, lo, hi } = g;
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, S, S); ctx.clip();
+  ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.setLineDash(dashed ? [7, 4] : []); ctx.beginPath();
+  const A = lo - 1000, B = hi + 1000;
+  if (Math.abs(b) > 1e-9) { ctx.moveTo(X(A), Y(-(a * A + c) / b)); ctx.lineTo(X(B), Y(-(a * B + c) / b)); }
+  else if (Math.abs(a) > 1e-9) { ctx.moveTo(X(-c / a), Y(A)); ctx.lineTo(X(-c / a), Y(B)); }
+  ctx.stroke(); ctx.restore();
+}
+function dots(g, pos, ys) {
+  const { ctx, X, Y } = g, seen = [];
+  pos.forEach(([u, v], k) => {
+    let px = X(u), py = Y(v);
+    const n = seen.filter(([a, b]) => Math.hypot(a - px, b - py) < 4).length;  // coinciding points: nudge so both stay visible
+    seen.push([px, py]); px += 11 * n; py -= 11 * n;
+    const need = NEED[k], got = ys[k] > 0 ? 1 : 0;
+    ctx.fillStyle = need ? "#2e9e5b" : "#d64541";
+    ctx.beginPath(); ctx.arc(px, py, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(String(need), px, py + 4);
+    if (got !== need) { ctx.strokeStyle = "#1d1d1f"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, 14, 0, 7); ctx.stroke(); }
+  });
+}
+function draw() {
+  const p = params(), H = PTS.map(x => hidden(p, act, x)), ys = PTS.map(x => outZ(p, act, x));
+  // left: the region where the whole net answers 1, as a coarse raster, and the two hidden lines
+  const L = -0.6, R = 1.6, gA = setup(cvA, L, R);
+  axes(gA, "x₁ →", "x₂");
+  const N = 44, cell = gA.S / N;
+  gA.ctx.save(); gA.ctx.beginPath(); gA.ctx.rect(gA.ox, gA.oy, gA.S, gA.S); gA.ctx.clip();
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = L + (i + 0.5) / N * (R - L), y = L + (j + 0.5) / N * (R - L), yes = outZ(p, act, [x, y]) > 0;
+    gA.ctx.fillStyle = yes ? "rgba(46,158,91,.16)" : "rgba(214,69,65,.10)";
+    gA.ctx.fillRect(gA.ox + i * cell - 0.4, gA.oy + (N - 1 - j) * cell - 0.4, cell + 0.8, cell + 0.8);
+  }
+  gA.ctx.restore();
+  line(gA, p[0], p[1], p[2], "#8e44ad", true);
+  line(gA, p[3], p[4], p[5], "#e8710a", true);
+  dots(gA, PTS, ys);
+  // right: hidden space; the range grows only when the points leave the default square (no activation)
+  const ext = Math.max(1.4, ...H.flat().map(Math.abs)) * 1.12, gB = setup(cvB, -ext, ext);
+  axes(gB, "h₁ →", "h₂");
+  const [v1, v2, c] = [p[6], p[7], p[8]], { ctx } = gB;
+  // shade the half-plane v·h + c > 0 (answer 1) green and the rest red
+  const sq = [[-ext, -ext], [ext, -ext], [ext, ext], [-ext, ext]], z = ([a, b]) => v1 * a + v2 * b + c;
+  for (const [inside, color] of [[t => t > 0, "rgba(46,158,91,.16)"], [t => !(t > 0), "rgba(214,69,65,.10)"]]) {
+    const poly = [];
+    sq.forEach((a, i) => {
+      const b = sq[(i + 1) % 4], za = z(a), zb = z(b);
+      if (inside(za)) poly.push(a);
+      if (inside(za) !== inside(zb)) { const t = za / (za - zb); poly.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]); }
+    });
+    if (!poly.length) continue;
+    ctx.fillStyle = color; ctx.beginPath();
+    poly.forEach(([x, y], i) => i ? ctx.lineTo(gB.X(x), gB.Y(y)) : ctx.moveTo(gB.X(x), gB.Y(y)));
+    ctx.closePath(); ctx.fill();
+  }
+  line(gB, v1, v2, c, "#2f6fde", true);
+  dots(gB, H, ys);
+}
+function show() {
+  const p = params();
+  ins.forEach((el, i) => el.nextElementSibling.textContent = fmt(p[i]));
+  const ok = score(p, act);
+  document.getElementById("score").textContent = `${ok} из 4`;
+  document.getElementById("solve").disabled = !SOLS[act];
+  let m;
+  if (act === "none") {
+    const [a, b, d] = collapse(p);
+    m = `Без активации скрытый слой только поворачивает и растягивает плоскость, а сеть целиком схлопывается в один нейрон: z = ${fmt(a)}·x₁ + ${fmt(b)}·x₂ + ${fmt(d)}. Слева это одна прямая (граница зелёной и красной областей). Больше 3 из 4 не получить, как бы вы ни крутили все девять ручек.`;
+  } else if (ok === 4) {
+    m = "Готово. Посмотрите на правую панель: скрытый слой переложил точки так, что обе единицы оказались рядом, и одна прямая выходного нейрона отделяет их от нулей. Слева та же прямая превратилась в полосу: область «1» ограничена двумя прямыми скрытых нейронов.";
+  } else if (act === "tanh") {
+    m = "Tanh — гладкая ступенька: чем круче скрытые нейроны (большие веса), тем ближе он к ступеньке. Если нажать «Показать решение», те же прямые, что в тексте, получат крутизну ×4.";
+  } else {
+    m = "Левые шесть ручек двигают две прямые на плоскости входов, правые три — прямую выходного нейрона в скрытой плоскости. Цель: чтобы выходная прямая отделила единицы от нулей справа. Обведены точки, где сеть ошибается.";
+  }
+  document.getElementById("msg").textContent = m;
+  draw();
+}
+document.querySelectorAll(".acts button").forEach(btn => btn.onclick = () => {
+  act = btn.dataset.act;
+  document.querySelectorAll(".acts button").forEach(o => o.setAttribute("aria-pressed", String(o === btn)));
+  show();
+});
+document.getElementById("solve").onclick = () => { const s = SOLS[act]; if (s) { ins.forEach((el, i) => el.value = s[i]); show(); } };
+ins.forEach(i => i.oninput = show);
+window.addEventListener("resize", draw);
+show();
+</script>
+</body>
+</html>
