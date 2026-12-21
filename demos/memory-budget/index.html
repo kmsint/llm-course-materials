@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бюджет памяти: веса + KV-кэш против видеокарты</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --calc: #e8710a; --w: #2f6fd0; --kv: #e8710a; --ovh: #9aa5b5; --ok: #2c8a4b; --bad: #c0392b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-bottom: 12px; }
+  .controls .wide { grid-column: 1 / -1; }
+  @media (max-width: 700px) { .controls { grid-template-columns: 1fr; } }
+  .ctl label.t { display: block; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
+  .ctl label.t b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--calc); margin: 0; }
+  .ctl select { width: 100%; font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button { font: inherit; font-size: 14px; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  .seg button.on { background: var(--calc); border-color: var(--calc); color: #fff; }
+  .seg button:disabled { opacity: .45; cursor: default; }
+  .seg.gpu button { border-width: 2px; }
+  .seg.gpu button.fit { border-color: var(--ok); }
+  .seg.gpu button.nofit { border-color: var(--bad); }
+  .seg.gpu button.on.fit { background: var(--ok); color: #fff; }
+  .seg.gpu button.on.nofit { background: var(--bad); color: #fff; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .verdict { font-size: 22px; font-weight: 700; margin: 0 0 2px; }
+  .verdict.ok { color: var(--ok); } .verdict.bad { color: var(--bad); }
+  .verdict-sub { font-size: 14px; min-height: 3em; margin: 0 0 10px; }
+  .bar { position: relative; height: 40px; background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .bar .s { position: absolute; top: 0; bottom: 0; }
+  .bar .over { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(192,57,43,.55) 0 5px, rgba(192,57,43,.2) 5px 10px); }
+  .bar .limit { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--ink); }
+  .axis { position: relative; height: 18px; font-size: 11px; color: var(--muted); }
+  .axis span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+  .axis span.sel { color: var(--ink); font-weight: 700; }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin: 4px 0 8px; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; background: var(--c); }
+  table.calc { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.calc td { padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+  table.calc td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+  table.calc td .how { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; white-space: normal; }
+  table.calc td:last-child .how { text-align: right; }
+  table.calc tr.total td { border-top: 2px solid var(--ink); }
+  .mini { margin: 6px 0; }
+  .mini .lab { font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
+  .mini .lab b { font-variant-numeric: tabular-nums; }
+  .mini .track { height: 14px; background: #fff; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .mini .track i { display: block; height: 100%; }
+  .moe-note { font-size: 13.5px; min-height: 2.9em; margin: 6px 0 0; }
+  .cfg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 12px; }
+  @media (max-width: 700px) { .cfg { grid-template-columns: 1fr 1fr; } }
+  .cfg label { font-size: 12.5px; color: var(--muted); display: block; }
+  .cfg input { width: 100%; font: inherit; font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+  .cfg input:disabled { background: #eef1f5; color: var(--muted); }
+  .cfg-note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; min-height: 3.6em; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid2 .panel { margin-bottom: 12px; }
+  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  .caption { font-size: 12.5px; color: var(--muted); margin: 0; }
+</style>
+</head>
+<body>
+<h1>Бюджет памяти: веса + KV-кэш против видеокарты</h1>
+<p class="sub">Выберите модель, формат весов, длину контекста и число параллельных запросов — и посмотрите, поместится ли всё в память карты.</p>
+
+<div class="controls">
+  <div class="ctl"><label class="t" for="model">Модель</label><select id="model"></select></div>
+  <div class="ctl"><label class="t" for="fmt">Формат весов</label><select id="fmt"></select></div>
+  <div class="ctl"><label class="t" for="ctx">Контекст: <b id="ctxv"></b> токенов</label><input type="range" id="ctx" min="9" max="20" step="1" value="15"></div>
+  <div class="ctl"><label class="t" for="sess">Параллельных запросов: <b id="sessv"></b></label><input type="range" id="sess" min="1" max="64" step="1" value="1"></div>
+  <div class="ctl"><label class="t">Формат KV-кэша</label><div class="seg" id="kvfmt"></div></div>
+  <div class="ctl"><label class="t">Внимание (число KV-голов)</label><div class="seg" id="attn"></div></div>
+  <div class="ctl wide"><label class="t">Видеокарта (рамка: зелёная — влезает, красная — нет)</label><div class="seg gpu" id="gpu"></div></div>
+  <div class="ctl"><label class="t">Накладные расходы</label><div class="seg" id="ovh"></div></div>
+  <div class="ctl"><label class="t">Единицы</label><div class="seg" id="unit"></div></div>
+</div>
+
+<div class="panel">
+  <h2>Что в памяти карты</h2>
+  <p class="verdict" id="verdict"></p>
+  <p class="verdict-sub" id="vsub"></p>
+  <div class="bar" id="bar" role="img" aria-label="Занятая память по сравнению с памятью карты">
+    <div class="s" id="bw" style="background:var(--w)"></div>
+    <div class="s" id="bk" style="background:var(--kv)"></div>
+    <div class="s" id="bo" style="background:var(--ovh)"></div>
+    <div class="over" id="bover"></div>
+    <div class="limit" id="blimit"></div>
+  </div>
+  <div class="axis" id="axis"></div>
+  <div class="legend">
+    <span style="--c: var(--w)">веса</span>
+    <span style="--c: var(--kv)">KV-кэш всех запросов</span>
+    <span style="--c: var(--ovh)">накладные расходы</span>
+    <span style="--c: var(--ink)">граница памяти карты</span>
+  </div>
+  <table class="calc">
+    <tr><td>Веса<span class="how" id="hw"></span></td><td id="vw"></td></tr>
+    <tr><td>KV-кэш на один токен<span class="how" id="hb"></span></td><td id="vb"></td></tr>
+    <tr><td>KV-кэш всего<span class="how" id="hk"></span></td><td id="vk"></td></tr>
+    <tr><td>Накладные расходы</td><td id="vo"></td></tr>
+    <tr class="total"><td>Итого<span class="how" id="hcap"></span></td><td id="vt"></td></tr>
+  </table>
+</div>
+
+<div class="grid2">
+<div class="panel">
+  <h2>MoE: память по всем параметрам, чтение по активным</h2>
+  <div class="mini"><div class="lab"><span>Лежит в памяти (все параметры)</span><b id="mtot"></b></div><div class="track"><i id="ttot" style="background:var(--w)"></i></div></div>
+  <div class="mini"><div class="lab"><span>Читается на один токен (активные)</span><b id="mact"></b></div><div class="track"><i id="tact" style="background:var(--calc)"></i></div></div>
+  <p class="moe-note" id="moenote"></p>
+</div>
+
+<div class="panel">
+  <h2>Конфиг модели (можно править: получится «своя модель»)</h2>
+  <div class="cfg">
+    <div><label for="c_params">Параметров всего, млрд</label><input id="c_params" type="number" min="0" step="any"></div>
+    <div><label for="c_active">Активных на токен, млрд</label><input id="c_active" type="number" min="0" step="any"></div>
+    <div><label for="c_layers">Слоёв</label><input id="c_layers" type="number" min="0" step="1"></div>
+    <div><label for="c_heads">Голов запросов</label><input id="c_heads" type="number" min="0" step="1"></div>
+    <div><label for="c_kvh">KV-голов</label><input id="c_kvh" type="number" min="0" step="1"></div>
+    <div><label for="c_hd">Размер головы</label><input id="c_hd" type="number" min="0" step="1"></div>
+  </div>
+  <p class="cfg-note" id="cfgnote"></p>
+</div>
+</div>
+<p class="caption">Упрощения: размеры весов — «параметры × бит на вес / 8» (где курс называет размер файла, берётся он); кэш считается для полного контекста у каждого запроса; активации и буферы заменены одной цифрой запаса; карта «влезает» — значит, суммарная память не больше памяти карты, без потерь на разбиение между картами. 1 ГБ = 10<sup>9</sup> байт, 1 ГиБ = 2<sup>30</sup> байт. Потолок скорости — по пропускной способности 1 ТБ/с из урока 19.2, реальная скорость ниже.</p>
+
+<script>
+// ===== CORE-START (plain functions; the node check loads this block) =====
+const GB = 1e9, GIB = 1073741824;
+const BANDWIDTH = 1e12; // 1 TB/s: the round number of lesson 19.2
+
+// Bits per weight. Q-formats: table of lesson 13.5; MXFP4: 4 bits + an 8-bit scale per 32 weights (lesson 13.6).
+const FORMATS = [
+  { id: 'fp32', name: 'fp32 (32 бита)', bpw: 32 },
+  { id: 'bf16', name: 'bf16 (16 бит)', bpw: 16 },
+  { id: 'q8_0', name: 'Q8_0 (8,50 бита)', bpw: 8.5 },
+  { id: 'int8', name: 'int8 / FP8 (8 бит)', bpw: 8 },
+  { id: 'q6_k', name: 'Q6_K (6,56 бита)', bpw: 6.56 },
+  { id: 'q5_k_m', name: 'Q5_K_M (5,70 бита)', bpw: 5.70 },
+  { id: 'q4_k_m', name: 'Q4_K_M (4,89 бита)', bpw: 4.89 },
+  { id: 'mxfp4', name: 'MXFP4 (4,25 бита)', bpw: 4.25 },
+  { id: 'int4', name: 'int4 (4 бита)', bpw: 4 },
+  { id: 'q3_k_m', name: 'Q3_K_M (4,00 бита)', bpw: 4.00 },
+  { id: 'q2_k', name: 'Q2_K (3,16 бита)', bpw: 3.16 },
+];
+// KV-cache element formats (lessons 13.5-13.6: q8_0 takes 8.5 bits, 16 -> 8.5 GiB at 128k tokens).
+const KV_FORMATS = [
+  { id: 'bf16', name: 'bf16', bits: 16 },
+  { id: 'fp8', name: 'FP8', bits: 8 },
+  { id: 'q8_0', name: 'q8_0', bits: 8.5 },
+  { id: 'int4', name: '4 бита', bits: 4 },
+];
+const VARIANTS = [
+  { id: 'model', name: 'как в модели' },
+  { id: 'mha', name: 'MHA' },
+  { id: 'gqa8', name: 'GQA, 8' },
+  { id: 'mqa', name: 'MQA' },
+];
+const GPUS = [
+  { gb: 8, name: '8 ГБ' }, { gb: 16, name: '16 ГБ' }, { gb: 24, name: '24 ГБ' },
+  { gb: 64, name: '64 ГБ (ноутбук)' }, { gb: 80, name: '80 ГБ (H100)' },
+];
+const OVERHEADS = [0, 1, 2, 4];
+
+// Every number below is named in the course text; `src` says where.
+const MODELS = [
+  { id: 'llama2-7b', group: 'Плотные', name: 'Llama 2 7B', params: 7e9, active: 7e9, layers: 32, heads: 32, kvHeads: 32, headDim: 128,
+    src: 'урок 11.3: 32 слоя, 32 головы по 128; 7 млрд параметров — урок 13.1' },
+  { id: 'llama2-70b', group: 'Плотные', name: 'Llama 2 70B', params: 70e9, active: 70e9, layers: 80, heads: 64, kvHeads: 8, headDim: 128,
+    src: 'урок 11.3: 64 головы запросов и 8 KV-голов, 70 млрд параметров; 80 слоёв следует из таблицы кэша: 0,33 и 2,6 МБ на токен' },
+  { id: 'llama31-8b', group: 'Плотные', name: 'Llama-3.1-8B', params: 8e9, active: 8e9, layers: 32, heads: null, kvHeads: 8, headDim: 128,
+    files: { q8_0: 7.95 * GIB, q6_k: 6.14 * GIB, q5_k_m: 5.33 * GIB, q4_k_m: 4.58 * GIB, q3_k_m: 3.74 * GIB, q2_k: 2.95 * GIB },
+    src: 'уроки 12.1 и 13.5: 32 слоя, 8 KV-голов по 128; размеры файлов из таблицы урока 13.5 (в ГиБ), 8 млрд — урок 13.1' },
+  { id: 'qwen3-8b', group: 'Плотные', name: 'Qwen3-8B', params: 8190735360, active: 8190735360, layers: 36, heads: 32, kvHeads: 8, headDim: 128,
+    files: { q8_0: 8.71 * GB, q6_k: 6.73 * GB, q5_k_m: 5.85 * GB, q4_k_m: 5.03 * GB },
+    src: 'урок 19.1: конфиг и подсчёт параметров; размеры файлов GGUF — таблица урока 19.2' },
+  { id: 'dense-32b', group: 'Плотные', name: 'Плотная модель 32B (задание 13.7)', params: 32e9, active: 32e9, layers: 0, heads: null, kvHeads: null, headDim: null,
+    src: 'задание урока 13.7: 32 млрд параметров; конфиг в курсе не назван, кэш не считается' },
+  { id: 'qwen3-30b-a3b', group: 'MoE', name: 'Qwen3-30B-A3B', params: 30532122624, active: 3353032704, layers: 48, heads: 32, kvHeads: 4, headDim: 128,
+    files: { q8_0: 32.48 * GB, q6_k: 25.09 * GB, q5_k_m: 21.73 * GB, q4_k_m: 18.56 * GB },
+    src: 'урок 19.1: конфиг и подсчёт параметров; размеры файлов — таблица урока 19.2' },
+  { id: 'mixtral', group: 'MoE', name: 'Mixtral 8x7B', params: 46702792704, active: 12879925248, layers: 32, heads: 32, kvHeads: 8, headDim: 128,
+    src: 'урок 14.6: тесты задачи со значениями из config.json (4096, 32 слоя, 32 головы, 8 KV-голов)' },
+  { id: 'qwen3-235b', group: 'MoE', name: 'Qwen3-235B-A22B', params: 235093634560, active: 22190763520, layers: 94, heads: 64, kvHeads: 4, headDim: 128,
+    src: 'урок 14.6: тесты задачи со значениями из config.json' },
+  { id: 'deepseek-v3', group: 'MoE', name: 'DeepSeek-V3 (MLA)', params: 671e9, active: 37e9, layers: 61, heads: null, kvHeads: null, headDim: null, mla: 512 + 64,
+    src: 'урок 11.3: 61 слой, сжатый вектор 512 и кусочек RoPE 64; 671 и 37 млрд — урок 14.6' },
+  { id: 'gpt-oss-120b', group: 'MoE', name: 'gpt-oss-120b', params: 117e9, active: 5.1e9, layers: 0, heads: null, kvHeads: null, headDim: null,
+    src: 'уроки 14.5-14.6: 117 и 5,1 млрд; выпущена в MXFP4; конфиг внимания в курсе не назван, кэш не считается' },
+  { id: 'kimi-k3', group: 'MoE', name: 'Kimi K3', params: 2.8e12, active: 104e9, layers: 0, heads: null, kvHeads: null, headDim: null,
+    src: 'урок 14.6: 2,8 трлн и 104 млрд, выпущена в 4-битном MXFP4; конфиг внимания в курсе не назван, кэш не считается' },
+];
+const modelById = id => MODELS.find(m => m.id === id);
+const fmtById = id => FORMATS.find(f => f.id === id);
+const kvFmtById = id => KV_FORMATS.find(f => f.id === id);
+
+// KV-cache bytes per token. MLA: one compressed vector (rank) plus the RoPE piece per layer, no factor 2 (lesson 11.3).
+// Standard attention: K and V (the 2) for every layer and KV head.
+function kvBytesPerToken(cfg, kvBits, variant) {
+  if (!cfg.layers) return null;
+  const bytes = kvBits / 8;
+  if (cfg.mla) return cfg.layers * cfg.mla * bytes;
+  if (!cfg.kvHeads || !cfg.headDim) return null;
+  let kvh = cfg.kvHeads;
+  if (variant === 'mha') { if (!cfg.heads) return null; kvh = cfg.heads; }
+  else if (variant === 'gqa8') { if (!cfg.heads) return null; kvh = Math.min(8, cfg.heads); }
+  else if (variant === 'mqa') kvh = 1;
+  return 2 * cfg.layers * kvh * cfg.headDim * bytes;
+}
+// Weights: the file size when the course names it, otherwise params * bits / 8.
+function weightBytes(cfg, fmtId) {
+  const f = fmtById(fmtId);
+  if (cfg.files && cfg.files[fmtId]) return { bytes: cfg.files[fmtId], exact: true };
+  return { bytes: cfg.params * f.bpw / 8, exact: false };
+}
+// Bytes of weights read per generated token (only the active ones), at the format's average bits per weight.
+function activeBytes(cfg, fmtId) {
+  if (!cfg.params) return 0;
+  const w = weightBytes(cfg, fmtId).bytes;
+  return w * (cfg.active / cfg.params);
+}
+function plan(s) {
+  const cfg = s.cfg;
+  const w = weightBytes(cfg, s.fmt);
+  const bpt = kvBytesPerToken(cfg, kvBitsOf(s.kv), s.variant);
+  const perSession = bpt === null ? 0 : bpt * s.ctx;
+  const kv = perSession * s.sessions;
+  const overhead = s.ovhGB * GB;
+  const total = w.bytes + kv + overhead;
+  const cap = s.gpuGB * GB;
+  const free = cap - w.bytes - overhead;
+  const maxSessions = bpt === null || perSession === 0 ? null : Math.max(0, Math.floor(free / perSession));
+  const maxCtx = bpt === null ? null : Math.max(0, Math.floor(free / (bpt * s.sessions)));
+  return { weights: w.bytes, exact: w.exact, bpt, perSession, kv, overhead, total, cap, free, fits: total <= cap,
+    deficit: Math.max(0, total - cap), maxSessions, maxCtx, cards: Math.ceil(total / cap),
+    read: activeBytes(cfg, s.fmt), tokPerSec: activeBytes(cfg, s.fmt) > 0 ? BANDWIDTH / activeBytes(cfg, s.fmt) : 0 };
+}
+function kvBitsOf(id) { return kvFmtById(id).bits; }
+// ===== CORE-END =====
+
+// ===== UI =====
+const el = id => document.getElementById(id);
+const NB = ' ';
+function num(x, d) { // Russian decimal comma, thin non-breaking thousands
+  const s = Math.abs(x) >= 1000 && d === 0 ? Math.round(x).toString().replace(/\B(?=(\d{3})+(?!\d))/g, NB) : x.toFixed(d).replace('.', ',');
+  return s;
+}
+let unit = 'gb';
+const U = () => unit === 'gb' ? GB : GIB;
+const UN = () => unit === 'gb' ? 'ГБ' : 'ГиБ';
+function size(bytes) { // value + unit with sensible precision
+  const v = bytes / U();
+  const d = v >= 100 ? 0 : v >= 10 ? 1 : 2;
+  return num(v, d) + NB + UN();
+}
+function tokens(n) {
+  if (n >= 1e6) return num(n / 1e6, 1) + NB + 'млн';
+  if (n >= 1000) return num(n / 1e3, 0) + NB + 'тыс.';
+  return String(n);
+}
+function ctxFull(n) { return num(n, 0); }
+
+const state = { model: 'qwen3-8b', cfg: null, fmt: 'q8_0', ctxExp: 15, sessions: 1, kv: 'bf16', variant: 'model', gpuGB: 24, ovhGB: 2, custom: false };
+function setModel(id) {
+  const m = modelById(id);
+  state.model = id; state.custom = false;
+  state.cfg = Object.assign({}, m);
+}
+function stateForPlan() { return Object.assign({}, state, { ctx: Math.pow(2, state.ctxExp) }); }
+
+function buildControls() {
+  const sel = el('model');
+  for (const g of ['Плотные', 'MoE']) {
+    const og = document.createElement('optgroup'); og.label = g;
+    for (const m of MODELS.filter(m => m.group === g)) { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name; og.appendChild(o); }
+    sel.appendChild(og);
+  }
+  const oc = document.createElement('option'); oc.value = 'custom'; oc.textContent = 'Своя модель (правка конфига)'; sel.appendChild(oc);
+  for (const f of FORMATS) { const o = document.createElement('option'); o.value = f.id; o.textContent = f.name; el('fmt').appendChild(o); }
+  const seg = (id, items, key, label) => {
+    const box = el(id);
+    for (const it of items) {
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.v = it.id !== undefined ? it.id : it.v;
+      b.textContent = label(it); box.appendChild(b);
+      b.onclick = () => { state[key] = typeof state[key] === 'number' ? Number(b.dataset.v) : b.dataset.v; render(); };
+    }
+  };
+  seg('kvfmt', KV_FORMATS, 'kv', f => f.name);
+  seg('attn', VARIANTS, 'variant', v => v.name);
+  seg('gpu', GPUS.map(g => ({ v: g.gb, name: g.name })), 'gpuGB', g => g.name);
+  seg('ovh', OVERHEADS.map(v => ({ v })), 'ovhGB', o => o.v === 0 ? 'нет' : o.v + ' ГБ');
+  const ub = el('unit');
+  for (const [id, name] of [['gb', 'ГБ (10⁹ байт)'], ['gib', 'ГиБ (2³⁰ байт)']]) {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.v = id; b.textContent = name; ub.appendChild(b);
+    b.onclick = () => { unit = id; render(); };
+  }
+  sel.onchange = () => {
+    if (sel.value === 'custom') { state.custom = true; state.model = 'custom'; state.cfg = Object.assign({}, state.cfg, { files: null }); }
+    else setModel(sel.value);
+    render();
+  };
+  el('fmt').onchange = () => { state.fmt = el('fmt').value; render(); };
+  el('ctx').oninput = () => { state.ctxExp = Number(el('ctx').value); render(); };
+  el('sess').oninput = () => { state.sessions = Number(el('sess').value); render(); };
+  const cfgMap = { c_params: ['params', 1e9], c_active: ['active', 1e9], c_layers: ['layers', 1], c_heads: ['heads', 1], c_kvh: ['kvHeads', 1], c_hd: ['headDim', 1] };
+  for (const id in cfgMap) {
+    el(id).oninput = () => {
+      const [key, mul] = cfgMap[id]; const raw = el(id).value;
+      const cfg = Object.assign({}, state.cfg, { files: null });
+      cfg[key] = raw === '' ? null : Number(raw) * mul;
+      if (key === 'params' && (state.cfg.active === state.cfg.params || cfg.active > cfg.params)) cfg.active = cfg.params;
+      state.cfg = cfg; state.custom = true; state.model = 'custom'; render(false);
+    };
+  }
+}
+
+function applyQuery() {
+  const q = new URLSearchParams(location.search);
+  const m = q.get('preset'); if (m && modelById(m)) setModel(m);
+  const f = q.get('fmt'); if (f && fmtById(f.toLowerCase())) state.fmt = f.toLowerCase();
+  const c = Number(q.get('ctx')); if (c > 0) state.ctxExp = Math.min(20, Math.max(9, Math.round(Math.log2(c))));
+  const s = Number(q.get('sessions')); if (s >= 1) state.sessions = Math.min(64, Math.round(s));
+  const k = q.get('kv'); if (k && kvFmtById(k.toLowerCase())) state.kv = k.toLowerCase();
+  const a = q.get('attn'); if (a && VARIANTS.some(v => v.id === a)) state.variant = a;
+  const g = Number(q.get('gpu')); if (GPUS.some(x => x.gb === g)) state.gpuGB = g;
+  const o = q.get('ovh'); if (o !== null && OVERHEADS.includes(Number(o))) state.ovhGB = Number(o);
+  if (q.get('unit') === 'gib') unit = 'gib';
+}
+
+function renderBar(p) {
+  const axisMax = Math.max(p.total * 1.05, p.cap * 1.1);
+  const pct = b => (b / axisMax * 100);
+  let x = 0;
+  for (const [id, b] of [['bw', p.weights], ['bk', p.kv], ['bo', p.overhead]]) {
+    const e = el(id); e.style.left = pct(x) + '%'; e.style.width = pct(b) + '%'; x += b;
+  }
+  el('blimit').style.left = pct(p.cap) + '%';
+  const ov = el('bover');
+  if (p.total > p.cap) { ov.style.display = 'block'; ov.style.left = pct(p.cap) + '%'; ov.style.width = pct(p.total - p.cap) + '%'; }
+  else ov.style.display = 'none';
+  // axis: tick for every card size that is in range, labels thinned out so they do not collide
+  const ax = el('axis'); ax.textContent = '';
+  const drawn = [];
+  const selAt = pct(state.gpuGB * GB);
+  for (const g of GPUS) {
+    const at = pct(g.gb * GB);
+    if (at > 97) continue;
+    const isSel = g.gb === state.gpuGB;
+    if (!isSel && (Math.abs(at - selAt) < 14 || drawn.some(d => Math.abs(d - at) < 14))) continue;
+    const sp = document.createElement('span'); sp.textContent = g.gb + NB + 'ГБ'; sp.style.left = at + '%';
+    if (isSel) sp.className = 'sel';
+    ax.appendChild(sp); drawn.push(at);
+  }
+}
+
+function render(syncInputs = true) {
+  const s = stateForPlan(); const p = plan(s); const cfg = state.cfg;
+  el('model').value = state.model;
+  el('fmt').value = state.fmt;
+  el('ctx').value = state.ctxExp; el('ctxv').textContent = ctxFull(s.ctx);
+  el('sess').value = state.sessions; el('sessv').textContent = state.sessions;
+  const mark = (id, val) => { for (const b of el(id).children) b.classList.toggle('on', String(b.dataset.v) === String(val)); };
+  mark('kvfmt', state.kv); mark('attn', state.variant); mark('gpu', state.gpuGB); mark('ovh', state.ovhGB); mark('unit', unit);
+  const noKv = p.bpt === null;
+  const canVariant = !cfg.mla && !!cfg.layers && !!cfg.kvHeads && !!cfg.headDim;
+  for (const b of el('attn').children) b.disabled = !canVariant || (b.dataset.v !== 'model' && b.dataset.v !== 'mqa' && !cfg.heads);
+  for (const b of el('kvfmt').children) b.disabled = noKv;
+  el('ctx').disabled = el('sess').disabled = noKv;
+  // per-card verdict colours
+  for (const b of el('gpu').children) {
+    const cap = Number(b.dataset.v) * GB;
+    const fit = p.total <= cap;
+    b.classList.toggle('fit', fit); b.classList.toggle('nofit', !fit);
+  }
+  // verdict
+  const v = el('verdict');
+  v.className = 'verdict ' + (p.fits ? 'ok' : 'bad');
+  v.textContent = p.fits ? 'Влезает' : 'Не влезает';
+  let vs;
+  if (p.fits) {
+    vs = 'Свободно ' + size(p.cap - p.total) + ' из ' + size(p.cap) + '.';
+    if (!noKv) vs += ' Ещё запросов с таким контекстом поместится: ' + (p.maxSessions - state.sessions) + ' (всего до ' + p.maxSessions + ').';
+  } else {
+    vs = 'Не хватает ' + size(p.deficit) + ' (занято ' + size(p.total) + ' при ' + size(p.cap) + ').';
+    if (p.cards > 1) vs += ' Карт такого размера нужно хотя бы ' + p.cards + ' (грубо, без потерь на разбиение).';
+    if (!noKv) vs += p.maxSessions >= 1 ? ' При таком контексте поместилось бы запросов: ' + p.maxSessions + '.' : (p.free > 0 ? ' Даже один запрос с таким контекстом не помещается: максимум ≈ ' + tokens(p.maxCtx) + ' токенов.' : ' Одни веса и запас не помещаются.');
+  }
+  if (p.fits && !noKv) vs += ' Максимальный контекст при ' + state.sessions + ' запр.: ≈ ' + tokens(Math.floor(p.maxCtx)) + ' токенов.';
+  el('vsub').textContent = vs;
+  renderBar(p);
+  // table
+  const f = fmtById(state.fmt);
+  el('vw').textContent = size(p.weights);
+  el('hw').textContent = p.exact ? 'размер файла из курса, формат ' + f.name.split(' ')[0]
+    : num(cfg.params / 1e9, cfg.params >= 1e11 ? 0 : 2) + ' млрд × ' + num(f.bpw, f.bpw % 1 ? 2 : 0) + ' бит / 8';
+  if (noKv) {
+    el('vb').textContent = '—'; el('hb').textContent = 'конфиг внимания не задан: кэш не считается';
+    el('vk').textContent = '—'; el('hk').textContent = '';
+  } else {
+    const bytes = kvBitsOf(state.kv) / 8;
+    const bn = num(bytes, bytes % 1 ? 3 : 0).replace(/,?0+$/, '');
+    el('vb').textContent = num(p.bpt, 0) + NB + 'байт';
+    if (cfg.mla) el('hb').textContent = cfg.layers + ' · (512 + 64) · ' + bn + ' байт (MLA: один сжатый вектор на слой, без K и V отдельно)';
+    else {
+      let kvh = cfg.kvHeads; if (state.variant === 'mha') kvh = cfg.heads; else if (state.variant === 'gqa8') kvh = Math.min(8, cfg.heads); else if (state.variant === 'mqa') kvh = 1;
+      el('hb').textContent = '2 (K и V) · ' + cfg.layers + ' слоёв · ' + kvh + ' KV-голов · ' + cfg.headDim + ' · ' + bn + ' байт';
+    }
+    el('vk').textContent = size(p.kv);
+    el('hk').textContent = num(p.bpt, 0) + ' байт · ' + ctxFull(s.ctx) + ' токенов · ' + state.sessions + ' запр.';
+  }
+  el('vo').textContent = size(p.overhead);
+  el('vt').textContent = size(p.total);
+  el('hcap').textContent = 'память карты: ' + state.gpuGB + ' ГБ = ' + num(state.gpuGB * GB / GIB, 1) + ' ГиБ';
+  // MoE panel
+  const wmax = Math.max(p.weights, 1);
+  el('mtot').textContent = size(p.weights) + ' · ' + num(cfg.params / 1e9, 1) + ' млрд пар.';
+  el('mact').textContent = size(p.read) + ' · ' + num(cfg.active / 1e9, 1) + ' млрд пар.';
+  el('ttot').style.width = '100%'; el('tact').style.width = (p.read / wmax * 100) + '%';
+  const ratio = cfg.active ? cfg.params / cfg.active : 1;
+  el('moenote').textContent = ratio > 1.005
+    ? 'Это MoE: в памяти все параметры, а на токен читается в ' + num(ratio, 1) + ' раза меньше. Потолок скорости при 1 ТБ/с: ≈ ' + num(p.tokPerSec, 0) + ' токенов/с (плотная модель с тем же объёмом весов дала бы ≈ ' + num(BANDWIDTH / Math.max(p.weights, 1), 0) + ').'
+    : 'Плотная модель: на каждый токен читаются все веса. Потолок скорости при 1 ТБ/с: ≈ ' + num(p.tokPerSec, 0) + ' токенов/с (для одного запроса, без учёта кэша).';
+  // config inputs
+  if (syncInputs) {
+    const setv = (id, v, mul) => { el(id).value = v === null || v === undefined ? '' : String(+(v / mul).toPrecision(6)); };
+    setv('c_params', cfg.params, 1e9); setv('c_active', cfg.active, 1e9); setv('c_layers', cfg.layers, 1);
+    setv('c_heads', cfg.heads, 1); setv('c_kvh', cfg.kvHeads, 1); setv('c_hd', cfg.headDim, 1);
+  }
+  el('c_kvh').disabled = el('c_hd').disabled = !!cfg.mla;
+  const m = modelById(state.model);
+  el('cfgnote').textContent = state.custom ? 'Своя модель: размеры файлов из курса не используются, вес считается как «параметры × бит / 8». Слоёв 0 — кэш не считается.'
+    : (m ? m.src + '.' : '') + (cfg.mla ? ' MLA: KV-голов и размера головы нет, кэш на токен — слои × (512 + 64) × байт.' : '');
+}
+
+buildControls(); setModel(state.model); applyQuery(); render();
+</script>
+</body>
+</html>
