@@ -20,8 +20,11 @@
   button { font: inherit; font-size: 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8f9fb; cursor: pointer; }
   button:hover { background: #eef1f6; }
   .readout { min-height: 3.2em; padding: 10px 12px; border-radius: 8px; background: #f8f9fb; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+  .readout.res { min-height: 5em; }
   svg { width: 100%; height: 300px; display:block; }
   .axis text { font-size: 11px; fill: var(--muted); }
+  label.res[hidden] { display:none; }
+  label.res { display:flex; gap:8px; align-items:center; color: var(--fg); margin-bottom: 10px; }
   .note { font-size: 14px; color: var(--muted); margin-top: 8px; }
 </style>
 </head>
@@ -31,27 +34,48 @@
   <p class="lead">Сигнал ошибки идёт от последнего символа назад и на каждом шаге умножается примерно на одно и то же число. Посмотрите, что остаётся от него через много шагов.</p>
 
   <div class="controls">
-    <label>Множитель на каждом шаге: <b id="fval"></b>
+    <label><span id="flabel">Множитель на каждом шаге</span>: <b id="fval"></b>
       <input id="factor" type="range" min="0.5" max="1.5" step="0.01" value="0.9">
     </label>
     <label>Сколько шагов назад: <b id="nval"></b>
       <input id="steps" type="range" min="1" max="100" step="1" value="50">
     </label>
   </div>
-  <div class="presets">
-    <button data-f="0.9">0,9 — затухание</button>
-    <button data-f="1">1,0 — сигнал сохраняется</button>
-    <button data-f="1.1">1,1 — взрыв</button>
-  </div>
+  <label class="res" id="resrow" hidden><input type="checkbox" id="resid"> слой = x + F(x) (остаточная связь)</label>
+  <div class="presets" id="presets"></div>
 
   <div class="readout" id="readout"></div>
   <svg id="chart" role="img" aria-label="Размер сигнала в зависимости от числа шагов назад"></svg>
+  <p class="note" id="resnote" hidden>Игрушечная модель: вместо векторов и матриц одно число. Слой <i>x</i> + <i>F</i>(<i>x</i>), где поправка <i>F</i> умножает сигнал на <i>a</i>, пропускает назад сигнал в (1&nbsp;+&nbsp;<i>a</i>) раз. В настоящей сети вместо числа <i>a</i> стоит матрица, а нормализация на магистрали (как в трансформере 2017 года) добавляет свои множители.</p>
   <p class="note">Шкала по вертикали логарифмическая: каждая следующая линия — в 100 раз больше предыдущей. Столбик за краем графика — сигнал больше 10¹⁰ или меньше 10⁻¹⁰.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 let W = 820; const H = 300, L = 52, R = 10, T = 10, B = 30;
 const MIN_EXP = -10, MAX_EXP = 10;
+
+// Scalar model. Plain chain: each step multiplies the signal by f, so after n steps it is |f|^n.
+// Residual layer x + F(x) with F(x) = a*x has derivative 1 + a, so the signal is (1 + a)^n.
+function layerFactor(v, residual) { return residual ? 1 + v : Math.abs(v); }
+function signal(v, n, residual) { return Math.pow(layerFactor(v, residual), n); }
+
+const PLAIN = { min: 0.5, max: 1.5, def: 0.9, label: 'Множитель на каждом шаге',
+  presets: [[0.9, '0,9 — затухание'], [1, '1,0 — сигнал сохраняется'], [1.1, '1,1 — взрыв']] };
+const RESID = { min: -0.5, max: 0.5, def: 0.05, label: 'Множитель поправки F, a',
+  presets: [[0, '0 — слой ничего не добавляет'], [0.02, '0,02 — слабая поправка'], [-0.3, '−0,3 — поправка гасит сигнал']] };
+let remembered = { plain: PLAIN.def, resid: RESID.def };
+function setMode(residual, init) {
+  const m = residual ? RESID : PLAIN;
+  if (!init) remembered[residual ? 'plain' : 'resid'] = parseFloat($('factor').value);
+  $('factor').min = m.min; $('factor').max = m.max;
+  $('factor').value = remembered[residual ? 'resid' : 'plain'];
+  $('flabel').textContent = m.label;
+  $('resnote').hidden = !residual;
+  $('readout').classList.toggle('res', residual);
+  $('presets').innerHTML = m.presets.map(([f, t]) => `<button data-f="${f}">${t}</button>`).join('');
+  document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => { $('factor').value = b.dataset.f; draw(); }));
+  draw();
+}
 
 function fmtNum(v, digits = 2) {
   return v.toLocaleString('ru-RU', { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -72,14 +96,23 @@ function draw() {
   const f = parseFloat($('factor').value), n = parseInt($('steps').value, 10);
   $('fval').textContent = fmtNum(f);
   $('nval').textContent = n;
-  const total = Math.pow(f, n);
-  const kind = f < 0.995 ? 'затух' : f > 1.005 ? 'взорвался' : 'сохранился';
-  const verdict = kind === 'затух'
+  const residual = $('resid').checked;
+  const g = layerFactor(f, residual);
+  const total = signal(f, n, residual);
+  const kind = g < 0.995 ? 'затух' : g > 1.005 ? 'взорвался' : 'сохранился';
+  const verdict = residual && kind === 'взорвался'
+    ? 'Сигнал растёт: каждый слой добавляет к нему ещё немного.'
+    : kind === 'затух'
     ? 'Ранние символы почти не влияют на обучение: сеть не узнает, что они были важны.'
     : kind === 'взорвался'
       ? 'Шаг обучения получится огромным, и веса «улетят». Спасает обрезка градиента.'
       : 'Идеальный случай: сигнал доходит до самых ранних символов без потерь.';
-  $('readout').innerHTML = `${fmtNum(f)}<sup>${n}</sup> = <b>${fmtValue(total)}</b>. ${verdict}`;
+  if (residual) {
+    const plain = signal(f, n, false);
+    $('readout').innerHTML = `(1 ${f < 0 ? '−' : '+'} ${fmtNum(Math.abs(f))})<sup>${n}</sup> = <b>${fmtValue(total)}</b>. ${verdict}<br>Без обходной дорожки (слой просто умножает на ${fmtNum(f)}) было бы ${plain > 0 ? fmtValue(plain) : '0'}.`;
+  } else {
+    $('readout').innerHTML = `${fmtNum(f)}<sup>${n}</sup> = <b>${fmtValue(total)}</b>. ${verdict}`;
+  }
 
   const parts = [];
   parts.push('<g class="axis">');
@@ -93,9 +126,9 @@ function draw() {
   parts.push('</g>');
 
   const bw = (W - L - R) / (n + 1);
-  const color = f < 0.995 ? 'var(--blue)' : f > 1.005 ? 'var(--red)' : 'var(--green)';
+  const color = g < 0.995 ? 'var(--blue)' : g > 1.005 ? 'var(--red)' : 'var(--green)';
   for (let k = 0; k <= n; k++) {
-    const e = Math.max(MIN_EXP, Math.min(MAX_EXP, k * Math.log10(f)));
+    const e = Math.max(MIN_EXP, Math.min(MAX_EXP, k * Math.log10(g)));
     const y0 = y(MIN_EXP), y1 = y(e);
     const x = L + k * bw;
     parts.push(`<rect x="${x + bw * 0.12}" width="${Math.max(1, bw * 0.76)}" y="${Math.min(y0, y1)}" height="${Math.max(1, Math.abs(y1 - y0))}" fill="${color}"/>`);
@@ -105,9 +138,11 @@ function draw() {
 
 $('factor').addEventListener('input', draw);
 $('steps').addEventListener('input', draw);
-document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => { $('factor').value = b.dataset.f; draw(); }));
+$('resid').addEventListener('change', () => setMode($('resid').checked));
 window.addEventListener('resize', draw);
-draw();
+// The residual checkbox is shown only for ?residual=1 (embedded in the residual-connection step).
+if (new URLSearchParams(location.search).get('residual') === '1') $('resrow').hidden = false;
+setMode(false, true);
 </script>
 </body>
 </html>
