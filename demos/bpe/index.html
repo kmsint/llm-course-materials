@@ -33,6 +33,14 @@
   .boxtitle { font-size:12px; color:var(--muted); margin: 0 0 4px; }
   textarea { width:100%; height: 90px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; border:1px solid var(--line); border-radius:8px; padding:6px; }
   details { margin-top: 8px; }
+  .enc { border:1px solid var(--line); border-radius:8px; padding:8px; margin-top:8px; }
+  .enc h2 { font-size:15px; margin:0 0 6px; }
+  .enc input[type=text] { width:100%; font:14px/1.4 ui-monospace, Menlo, Consolas, monospace; border:1px solid var(--line); border-radius:8px; padding:6px; margin-bottom:6px; }
+  .enc label { display:block; font-size:14px; color:var(--muted); }
+  .enc label b { color:var(--fg); font-variant-numeric: tabular-nums; }
+  .enc input[type=range] { width:100%; }
+  .enc .out { min-height: 3.6em; line-height:1.9; margin-top:4px; }
+  .enc .cnt { font-size:14px; margin:4px 0 0; min-height: 1.5em; }
   @media (max-width: 640px) {
     .grid { grid-template-columns: 1fr; }
     .box { height: 260px; }
@@ -63,6 +71,15 @@
     <div class="box"><div class="tokens" id="tokens"></div></div>
     <div class="box side"><p class="boxtitle">Выученные склейки (по порядку)</p><ol class="merges" id="merges"></ol></div>
   </div>
+  <div class="enc">
+    <h2>Закодировать строку</h2>
+    <input type="text" id="encIn" value="мой дядя самых честных правил" aria-label="Строка для кодирования">
+    <label>Число склеек: <b id="encK">0</b> из <b id="encMax">0</b>
+      <input type="range" id="encSlider" min="0" max="0" step="1" value="0">
+    </label>
+    <div class="out" id="encOut"></div>
+    <p class="cnt" id="encCnt"></p>
+  </div>
   <details>
     <summary>Свой текст</summary>
     <p class="hint">Вставьте любой текст: токенизатор обучится на нём с нуля.</p>
@@ -74,6 +91,40 @@
 const DEFAULT_TEXT = "«Мой дядя самых честных правил,\nКогда не в шутку занемог,\nОн уважать себя заставил\nИ лучше выдумать не мог;\nЕго пример другим наука;\nНо, Боже мой, какая скука\nС больным сидеть и день и ночь,\nНе отходя ни шагу прочь!\nКакое низкое коварство\nПолуживого забавлять,\nЕму подушки поправлять,\nПечально подносить лекарство,\nВздыхать и думать про себя:\nКогда же чёрт возьмет тебя!»\n\nТак думал молодой повеса,\nЛетя в пыли на почтовых,\nВсевышней волею Зевеса\nНаследник всех своих родных.\nДрузья Людмилы и Руслана!\nС героем моего романа\nБез предисловий сей же час\nПозвольте познакомить вас:\nОнегин, добрый мой приятель,\nРодился на брегах Невы,\nГде, может быть, родились вы\nИли блистали, мой читатель!\nТам некогда гулял и я:\nНо вреден север для меня.\n\nСлужив отлично, благородно,\nДолгами жил его отец,\nДавал три бала ежегодно\nИ промотался наконец.\nСудьба Евгения хранила:\nСперва Madame за ним ходила,\nПотом Monsieur её сменил.\nРебёнок был резов, но мил.\nMonsieur l’Abbé, француз убогой,\nЧтоб не измучилось дитя,\nУчил его всему шутя,\nНе докучал моралью строгой,\nСлегка за шалости бранил\nИ в Летний сад гулять водил.";
 const PAT = / ?[\p{L}\p{N}_]+| ?[^\p{L}\p{N}_\s]+|\s+/gu;  // same pre-tokenization as notebooks/06a-bpe.ipynb
 let words, order, merges, lastToken, text;
+
+// Encoding with the first k learned merges: split into pieces as in training, start from characters,
+// apply merges in learning order. Gives the same tokens as the training state after k merges.
+function encodePiece(piece, ms, k) {
+  let t = Array.from(piece);
+  for (let m = 0; m < k && t.length > 1; m++) {
+    const [a, b] = ms[m], out = [];
+    for (let i = 0; i < t.length; i++) {
+      if (i + 1 < t.length && t[i] === a && t[i + 1] === b) { out.push(a + b); i++; }
+      else out.push(t[i]);
+    }
+    t = out;
+  }
+  return t;
+}
+function encodeString(s, ms, k) {
+  return (s.toLowerCase().match(PAT) || []).flatMap(p => encodePiece(p, ms, k));
+}
+
+function renderEncode() {
+  const sl = document.getElementById('encSlider');
+  const wasMax = +sl.value >= +sl.max;
+  sl.max = merges.length;
+  sl.disabled = merges.length === 0;
+  if (wasMax || +sl.value > merges.length) sl.value = merges.length;
+  const k = +sl.value, str = document.getElementById('encIn').value;
+  document.getElementById('encK').textContent = k;
+  document.getElementById('encMax').textContent = merges.length;
+  const toks = encodeString(str, merges, k);
+  document.getElementById('encOut').innerHTML = toks.map((t, i) => `<span class="tok c${i % 5}">${esc(show(t))}</span>`).join('');
+  document.getElementById('encCnt').textContent = merges.length === 0
+    ? 'Сначала нажмите «Склеить 1» или «+100»: ползунок появится, когда будут выученные склейки.'
+    : `Токенов: ${toks.length} (символов: ${Array.from(str).length}).`;
+}
 
 function show(s) { return s.replace(/ /g, '·'); }
 
@@ -143,6 +194,7 @@ function render() {
   document.getElementById('sTokens').textContent = total;
   document.getElementById('sChars').textContent = text.length;
   document.getElementById('sRatio').textContent = (text.length / Math.max(total, 1)).toFixed(2);
+  renderEncode();
   document.getElementById('merges').innerHTML = merges.map(([a, b]) => `<li>${esc(show(a))} + ${esc(show(b))}</li>`).join('');
   const m = document.getElementById('merges'); m.parentElement.scrollTop = m.parentElement.scrollHeight;
 }
@@ -159,6 +211,8 @@ document.getElementById('b10').onclick = () => run(10);
 document.getElementById('b100').onclick = () => run(100);
 document.getElementById('reset').onclick = () => init(text);
 document.getElementById('apply').onclick = () => { const v = document.getElementById('src').value.trim(); if (v) init(v); };
+document.getElementById('encIn').addEventListener('input', renderEncode);
+document.getElementById('encSlider').addEventListener('input', renderEncode);
 document.getElementById('src').value = DEFAULT_TEXT;
 init(DEFAULT_TEXT);
 </script>
