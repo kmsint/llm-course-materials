@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Где модель удивляется</title>
+<style>
+  :root { --ink:#1d2430; --muted:#5d6878; --line:#d9dee6; --panel:#f5f7fa; --accent:#2f6fde; --hot:#d6342a; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:14px; color:var(--ink); background:#fff; font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 10px; font-size:13px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#fff; }
+  .seg button { border:0; border-radius:0; border-right:1px solid var(--line); }
+  .seg button:last-child { border-right:0; }
+  button { font:inherit; font-size:14px; padding:5px 10px; border-radius:8px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+  button.on { background:#e6eefc; color:#173d82; font-weight:600; }
+  button:focus-visible, input:focus-visible, .line:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .nrow { display:flex; align-items:center; gap:10px; margin-top:8px; }
+  .nrow input { flex:1; accent-color:var(--accent); }
+  .nval { font-weight:700; min-width:3.6em; font-size:17px; }
+  .line { min-height:8.4em; padding:8px 10px; background:#fff; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; font:16px/1.15 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .w { display:inline-flex; }
+  .line .br { flex-basis:100%; height:0; }
+  .line { display:flex; flex-wrap:wrap; align-content:flex-start; gap:2px 0; }
+  .c { display:inline-block; width:0.62em; min-width:11px; height:1.5em; line-height:1.5em; text-align:center; cursor:pointer; user-select:none; color:#111; }
+  .c.sel { outline:2px solid var(--ink); outline-offset:1px; position:relative; z-index:1; }
+  .c.inf { background:#111 !important; color:#fff; }
+  .detail { min-height:13.4em; font-size:14px; }
+  .detail .hd { margin:0 0 6px; min-height:2.8em; }
+  .detail b.mono, .mono { font-family:ui-monospace,Menlo,Consolas,monospace; font-weight:700; background:#fff; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+  .bar { display:grid; grid-template-columns:2.4em 1fr 3.8em; gap:6px; align-items:center; height:1.55em; }
+  .bar .lab { font-family:ui-monospace,Menlo,Consolas,monospace; text-align:center; }
+  .bar .track { height:12px; background:#e7ebf1; border-radius:4px; overflow:hidden; }
+  .bar .fill { height:100%; background:#9db8e8; }
+  .bar.true .fill { background:var(--accent); }
+  .bar.true .lab { font-weight:700; color:var(--accent); }
+  .bar .pc { text-align:right; font-variant-numeric:tabular-nums; }
+  .stats { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:10px; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+  .stat .t { font-size:13px; color:var(--muted); display:block; min-height:2.6em; }
+  .stat b { font-size:22px; font-variant-numeric:tabular-nums; }
+  .stat small { color:var(--muted); font-size:13px; margin-left:6px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:3px 6px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; white-space:nowrap; }
+  td.cur, th.cur { background:#e6eefc; font-weight:700; }
+  .legend { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); flex-wrap:wrap; margin:0 0 10px; }
+  .grad { width:120px; height:10px; border-radius:3px; background:linear-gradient(90deg,#fff,#d6342a); border:1px solid var(--line); }
+  .sw { display:inline-block; width:12px; height:12px; background:#111; vertical-align:-2px; margin-right:4px; }
+  .note { color:var(--muted); font-size:12.5px; margin:0; }
+  @media (max-width:640px) { body { padding:10px; } .line { min-height:8.4em; } .stat b { font-size:19px; } .stat .t { min-height:3.9em; } th, td { padding:3px 3px; } .note { font-size:12px; } }
+</style>
+</head>
+<body>
+<h1>Где модель удивляется</h1>
+<p class="sub">Игрушечная модель: n-граммы по символам, обученные на главах 1–7 «Евгения Онегина». Чем краснее буква, тем сильнее модель удивилась ей.</p>
+
+<div class="panel">
+  <div class="row">
+    <span class="seg" role="group" aria-label="Какая строка">
+      <button type="button" id="srcTrain" class="on">Из глав 1–7 (учились)</button>
+      <button type="button" id="srcTest">Из главы 8 (не видели)</button>
+    </span>
+    <button type="button" id="another">Другая строка</button>
+  </div>
+  <div class="nrow"><label for="n">n =</label><input id="n" type="range" min="1" max="6" value="3" aria-label="Длина n-граммы"><span class="nval" id="nval"></span></div>
+  <div class="row" style="margin-top:8px">
+    <span style="font-size:14px;color:var(--muted)">Сглаживание:</span>
+    <span class="seg" role="group" aria-label="Сглаживание">
+      <button type="button" data-sm="none">нет</button>
+      <button type="button" data-sm="add1" class="on">+1</button>
+      <button type="button" data-sm="kn">Кнесер—Ней</button>
+    </span>
+  </div>
+</div>
+
+<div class="line" id="line" tabindex="0" role="group" aria-label="Строка романа, раскрашенная по удивлению модели; стрелками влево и вправо выбирается буква"></div>
+<p class="legend"><span>ждала</span><span class="grad"></span><span>удивилась (−ln p от 0 до 5 и больше)</span><span><i class="sw"></i>модель дала вероятность 0</span></p>
+
+<div class="panel detail" id="detail" aria-live="polite"></div>
+
+<div class="stats">
+  <div class="stat"><span class="t" id="t1"></span><b id="v1"></b><small id="s1"></small></div>
+  <div class="stat"><span class="t" id="t2"></span><b id="v2"></b><small id="s2"></small></div>
+</div>
+
+<div class="panel">
+  <table>
+    <thead><tr><th>perplexity на всём тексте</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead>
+    <tbody><tr id="rTrain"></tr><tr id="rTest"></tr></tbody>
+  </table>
+</div>
+<p class="note">Упрощения: модель смотрит только на n − 1 предыдущих символов; роман приведён к строчным буквам; Кнесер—Ней — вариант со скидкой 0,75 из урока. Без сглаживания на главе 8 встречаются символы с вероятностью 0, и perplexity бесконечна. Числа из урока: главы 1–7 — без сглаживания, глава 8 — «+1» или «Кнесер—Ней».</p>
+
+<script>
+// CORE-BEGIN
+// Counts of order n over `data`: context = n-1 chars, as notebooks/01c-perplexity.ipynb build().
+function buildCounts(data, n) {
+  const m = new Map(), k = n - 1;
+  for (let i = k; i < data.length; i++) {
+    const ctx = data.slice(i - k, i), ch = data[i];
+    let row = m.get(ctx);
+    if (!row) { row = { total: 0, next: new Map() }; m.set(ctx, row); }
+    row.total++;
+    row.next.set(ch, (row.next.get(ch) || 0) + 1);
+  }
+  return m;
+}
+// Continuation counts for lower orders of Kneser-Ney: for context c (k chars) and char ch,
+// the number of DISTINCT chars x with x+c+ch seen in the data.
+function buildContinuation(data, k) {
+  const seen = new Set(), m = new Map();
+  for (let i = k + 1; i < data.length; i++) {
+    const key = data.slice(i - k - 1, i + 1);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const ctx = data.slice(i - k, i), ch = data[i];
+    let row = m.get(ctx);
+    if (!row) { row = { total: 0, next: new Map() }; m.set(ctx, row); }
+    row.total++;
+    row.next.set(ch, (row.next.get(ch) || 0) + 1);
+  }
+  return m;
+}
+// A model: counts of orders 1..maxN on `data` (+ continuation tables for KN), V = vocabulary size.
+function makeModel(data, V, maxN) {
+  const raw = [], cont = [];
+  for (let n = 1; n <= maxN; n++) raw[n] = null;
+  return {
+    data, V,
+    raw(n) { return raw[n] || (raw[n] = buildCounts(data, n)); },
+    cont(k) { return cont[k] || (cont[k] = buildContinuation(data, k)); },
+  };
+}
+const KN_D = 0.75;
+// P(ch | ctx) for order n (ctx has n-1 chars). smoothing: "none" | "add1" | "kn".
+function prob(model, n, ctx, ch, smoothing) {
+  if (smoothing === "kn") return knProb(model, ctx.length, ctx, ch, true);
+  const row = model.raw(n).get(ctx);
+  const c = row ? (row.next.get(ch) || 0) : 0, t = row ? row.total : 0;
+  if (smoothing === "add1") return (c + 1) / (t + model.V);
+  return t === 0 ? 0 : c / t;
+}
+// Interpolated Kneser-Ney with discount KN_D: the longest context uses raw counts, shorter ones
+// continuation counts; the empty context falls back to the uniform distribution over V.
+function knProb(model, k, ctx, ch, top) {
+  let lower;
+  if (k === 0) {
+    const row = (top ? model.raw(1) : model.cont(0)).get("");
+    const c = row ? (row.next.get(ch) || 0) : 0, t = row ? row.total : 0;
+    lower = 1 / model.V;
+    if (t === 0) return lower;
+    return Math.max(c - KN_D, 0) / t + KN_D * row.next.size / t * lower;
+  }
+  lower = knProb(model, k - 1, ctx.slice(1), ch, false);
+  const row = top ? model.raw(k + 1).get(ctx) : model.cont(k).get(ctx);
+  if (!row) return lower;
+  const c = row.next.get(ch) || 0;
+  return Math.max(c - KN_D, 0) / row.total + KN_D * row.next.size / row.total * lower;
+}
+// Surprise of every position i in [lo, hi) of `data`, order n; positions before n-1 have no full context.
+function surprises(model, n, data, smoothing, lo, hi) {
+  const out = [];
+  for (let i = Math.max(lo, n - 1); i < hi; i++) {
+    const p = prob(model, n, data.slice(i - n + 1, i), data[i], smoothing);
+    out.push(p > 0 ? -Math.log(p) : Infinity);
+  }
+  return out;
+}
+function meanSurprise(arr) { let s = 0; for (const x of arr) s += x; return s / arr.length; }
+// CORE-END
+
+// ---- UI ----
+const DATA_URL = "../../data/onegin.txt";
+const MAXN = 6, SHOW_MAX = 5, WINDOWS = 12;
+const $ = id => document.getElementById(id);
+const fmt = (x, d) => x.toFixed(d).replace(".", ",");
+const fmtPerp = x => Number.isFinite(x) ? fmt(x, x < 100 ? 2 : 1) : "∞";
+const fmtH = x => Number.isFinite(x) ? fmt(x, 3) : "∞";
+const fmtP = p => p === 0 ? "0%" : p >= 0.1 ? fmt(100 * p, 1) + "%" : p >= 0.001 ? fmt(100 * p, 2) + "%" : (100 * p).toPrecision(2).replace(".", ",") + "%";
+const show = ch => ch === " " ? "␣" : ch === "\n" ? "↵" : ch;
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+let train = "", test = "", vocab = [], model = null;
+const st = { src: "train", n: 3, sm: "add1", idx: 0, sel: null };
+const windows = { train: [], test: [] };
+const tables = {};          // smoothing -> { train: [perplexity for n=1..6], test: [...] }
+let cur = null;             // { lo, hi, s: surprises of the line }
+
+// Windows of 3 consecutive verse lines (each 28..45 chars), spread over the text in a fixed order.
+function pickWindows(data) {
+  const lines = [];
+  let pos = 0;
+  for (const l of data.split("\n")) { lines.push([pos, l]); pos += l.length + 1; }
+  const cand = [];
+  for (let i = 0; i + 2 < lines.length; i++) {
+    const ok = [0, 1, 2].every(k => lines[i + k][1].length >= 28 && lines[i + k][1].length <= 45 && !/[0-9]/.test(lines[i + k][1]));
+    if (ok && lines[i][0] >= 10) cand.push([lines[i][0], lines[i + 2][0] + lines[i + 2][1].length]);
+  }
+  const out = [];
+  for (let k = 0; k < WINDOWS; k++) out.push(cand[Math.floor(cand.length * (((k * 5) % WINDOWS) + 0.5) / WINDOWS)]);
+  return out;
+}
+
+function table(sm) {
+  if (!tables[sm]) {
+    const row = d => { const r = []; for (let n = 1; n <= MAXN; n++) r.push(Math.exp(meanSurprise(surprises(model, n, d, sm, 0, d.length)))); return r; };
+    tables[sm] = { train: row(train), test: row(test) };
+  }
+  return tables[sm];
+}
+
+function color(s) {
+  const t = Math.min(s / 5, 1);
+  const mix = (a, b) => Math.round(255 + (b - 255) * t);
+  return `rgb(${mix(0, 0xd6)},${mix(0, 0x34)},${mix(0, 0x2a)})`;
+}
+
+function render() {
+  const data = st.src === "train" ? train : test;
+  const [lo, hi] = windows[st.src][st.idx];
+  const s = surprises(model, st.n, data, st.sm, lo, hi);
+  cur = { lo, hi, s, data };
+  $("nval").textContent = st.n;
+  $("srcTrain").classList.toggle("on", st.src === "train");
+  $("srcTest").classList.toggle("on", st.src === "test");
+  document.querySelectorAll("[data-sm]").forEach(b => b.classList.toggle("on", b.dataset.sm === st.sm));
+  // Letters of one word sit in a nowrap group, so a line breaks between words, not inside them.
+  let html = "", open = false;
+  const close = () => { if (open) { html += "</span>"; open = false; } };
+  for (let i = lo; i < hi; i++) {
+    const ch = data[i];
+    if (ch === "\n") { close(); html += '<span class="br"></span>'; continue; }
+    const v = s[i - lo], inf = v === Infinity;
+    if (ch === " ") close(); else if (!open) { html += '<span class="w">'; open = true; }
+    html += `<span class="c${inf ? " inf" : ""}" data-i="${i - lo}" style="${inf ? "" : "background:" + color(v) + (v > 3.2 ? ";color:#fff" : "")}">${ch === " " ? "&nbsp;" : esc(ch)}</span>`;
+  }
+  close();
+  $("line").innerHTML = html;
+  const H = meanSurprise(s);
+  $("t1").textContent = "На этой строке: средняя кросс-энтропия";
+  $("v1").textContent = fmtH(H);
+  $("s1").textContent = "perplexity " + fmtPerp(Math.exp(H));
+  const tb = table(st.sm), all = tb[st.src][st.n - 1];
+  $("t2").textContent = st.src === "train" ? "На всех главах 1–7: perplexity" : "На всей главе 8: perplexity";
+  $("v2").textContent = fmtPerp(all);
+  $("s2").textContent = "кросс-энтропия " + fmtH(Math.log(all));
+  for (const [id, key, name] of [["rTrain", "train", "главы 1–7"], ["rTest", "test", "глава 8"]]) {
+    $(id).innerHTML = `<td>${name}</td>` + tb[key].map((x, k) => `<td class="${k + 1 === st.n ? "cur" : ""}">${fmtPerp(x)}</td>`).join("");
+  }
+  document.querySelectorAll("thead th").forEach((th, k) => th.classList.toggle("cur", k === st.n));
+  showDetail();
+}
+
+// Distribution over the vocabulary at position j of the line.
+function distribution(j) {
+  const i = cur.lo + j, n = st.n, ctx = cur.data.slice(i - n + 1, i);
+  return { ctx, ps: vocab.map(ch => [ch, prob(model, n, ctx, ch, st.sm)]) };
+}
+
+function showDetail() {
+  const box = $("detail");
+  document.querySelectorAll(".c.sel").forEach(e => e.classList.remove("sel"));
+  if (st.sel === null) {
+    box.innerHTML = '<p class="hd">Наведите курсор на букву или коснитесь её (с клавиатуры: фокус на строку и стрелки): здесь появятся пять самых вероятных продолжений и вероятность настоящей буквы.</p>';
+    return;
+  }
+  const el = document.querySelector(`.c[data-i="${st.sel}"]`);
+  if (el) el.classList.add("sel");
+  const { ctx, ps } = distribution(st.sel);
+  const ch = cur.data[cur.lo + st.sel], p = ps.find(x => x[0] === ch)[1];
+  const ctxTxt = st.n === 1 ? "без контекста" : `контекст <span class="mono">${esc(ctx.replace(/\n/g, "↵").replace(/ /g, "␣"))}</span>`;
+  const sur = p > 0 ? `удивление −ln p = ${fmt(-Math.log(p), 2)}` : "удивление −ln 0 = ∞";
+  const seen = ps.some(x => x[1] > 0);
+  let head = `${ctxTxt}, настоящая буква <span class="mono">${esc(show(ch))}</span>: p = ${fmtP(p)}, ${sur}.`;
+  if (!seen) head = `${ctxTxt} ни разу не встречался в главах 1–7: у модели нет продолжений, а настоящая буква <span class="mono">${esc(show(ch))}</span> получает p = 0.`;
+  const top = ps.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, SHOW_MAX);
+  const rows = top.slice();
+  if (!top.some(x => x[0] === ch)) rows.push([ch, p]);
+  const max = top.length ? top[0][1] : 1;
+  const bar = ([c, q]) => `<div class="bar${c === ch ? " true" : ""}"><span class="lab">${esc(show(c))}</span><span class="track"><span class="fill" style="display:block;width:${(100 * q / max).toFixed(1)}%"></span></span><span class="pc">${fmtP(q)}</span></div>`;
+  box.innerHTML = `<p class="hd">${head}</p>` + rows.map(bar).join("");
+}
+
+function select(j) { st.sel = j; showDetail(); }
+
+function boot(text) {
+  text = text.toLowerCase();
+  const split = text.indexOf("глава восьмая");
+  train = text.slice(0, split); test = text.slice(split);
+  vocab = [...new Set(text)].sort();
+  model = makeModel(train, vocab.length, MAXN);
+  windows.train = pickWindows(train); windows.test = pickWindows(test);
+  $("n").addEventListener("input", () => { st.n = +$("n").value; render(); });
+  $("srcTrain").addEventListener("click", () => { st.src = "train"; st.idx = 0; st.sel = null; render(); });
+  $("srcTest").addEventListener("click", () => { st.src = "test"; st.idx = 0; st.sel = null; render(); });
+  $("another").addEventListener("click", () => { st.idx = (st.idx + 1) % WINDOWS; st.sel = null; render(); });
+  document.querySelectorAll("[data-sm]").forEach(b => b.addEventListener("click", () => { st.sm = b.dataset.sm; render(); }));
+  const line = $("line");
+  line.addEventListener("mouseover", e => { const c = e.target.closest(".c"); if (c) select(+c.dataset.i); });
+  line.addEventListener("click", e => { const c = e.target.closest(".c"); if (c) select(+c.dataset.i); });
+  line.addEventListener("keydown", e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const cells = [...line.querySelectorAll(".c")].map(c => +c.dataset.i);
+    let k = st.sel === null ? -1 : cells.indexOf(st.sel);
+    k = e.key === "ArrowRight" ? Math.min(k + 1, cells.length - 1) : Math.max(k - 1, 0);
+    select(cells[k]);
+  });
+  render();
+}
+
+if (typeof document !== "undefined") {
+  fetch(DATA_URL)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+    .then(boot)
+    .catch(e => { $("line").textContent = "Не удалось загрузить текст романа (" + e.message + "). Обновите страницу."; });
+}
+</script>
+</body>
+</html>
