@@ -23,6 +23,7 @@
   .readout.res { min-height: 5em; }
   svg { width: 100%; height: 300px; display:block; }
   .axis text { font-size: 11px; fill: var(--muted); }
+  label.res[hidden] { display:none; }
   label.res { display:flex; gap:8px; align-items:center; color: var(--fg); margin-bottom: 10px; }
   .note { font-size: 14px; color: var(--muted); margin-top: 8px; }
 </style>
@@ -40,7 +41,7 @@
       <input id="steps" type="range" min="1" max="100" step="1" value="50">
     </label>
   </div>
-  <label class="res"><input type="checkbox" id="resid"> слой = x + F(x) (остаточная связь)</label>
+  <label class="res" id="resrow" hidden><input type="checkbox" id="resid"> слой = x + F(x) (остаточная связь)</label>
   <div class="presets" id="presets"></div>
 
   <div class="readout" id="readout"></div>
@@ -139,6 +140,8 @@ $('factor').addEventListener('input', draw);
 $('steps').addEventListener('input', draw);
 $('resid').addEventListener('change', () => setMode($('resid').checked));
 window.addEventListener('resize', draw);
+// The residual checkbox is shown only for ?residual=1 (embedded in the residual-connection step).
+if (new URLSearchParams(location.search).get('residual') === '1') $('resrow').hidden = false;
 setMode(false, true);
 </script>
 </body>
