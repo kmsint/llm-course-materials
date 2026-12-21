@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Батчинг и KV-кэш: кто в батче и где лежит кэш</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --idle: #f6d5d0; --future: #eef1f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .tabs button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 12px; align-items: center; }
+  .controls label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+  .controls input[type=range] { width: 130px; accent-color: var(--accent); }
+  .controls output { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 3.2em; }
+  select { font: inherit; font-size: 14px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  canvas { display: block; width: 100%; background: #fff; border-radius: 4px; }
+  .metrics { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; font-size: 14px; min-height: 2.9em; }
+  .metrics b { font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 6px 14px; font-size: 13px; color: var(--muted); margin: 0 0 10px; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; background: var(--c); }
+  .status { padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 6.6em; font-size: 14px; }
+  @media (max-width: 700px) { .status { min-height: 10em; } .metrics { min-height: 4.4em; } }
+  .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Батчинг и KV-кэш: кто в батче и где лежит кэш</h1>
+<p class="sub">Игрушечная модель: один и тот же поток запросов, два способа его обслужить. Слева направо идут шаги генерации (по одному токену на запрос).</p>
+
+<div class="tabs" role="tablist">
+  <button role="tab" id="tab-b" aria-selected="true">Кто в батче</button>
+  <button role="tab" id="tab-m" aria-selected="false">Где лежит кэш</button>
+</div>
+
+<section id="view-b">
+  <div class="controls">
+    <label>Разброс длин ответов <input type="range" id="spread" min="0" max="100" step="10" value="60"><output id="spreadOut">60%</output></label>
+    <button id="reseed">Другой поток</button>
+  </div>
+  <div class="controls">
+    <button class="primary" id="run">▶ Пуск</button>
+    <button id="step">Шаг</button>
+    <button id="end">До конца</button>
+    <button id="reset">Сначала</button>
+    <label>Скорость <select id="speed"><option value="1">1 шаг/кадр</option><option value="3" selected>3 шага/кадр</option><option value="10">10 шагов/кадр</option></select></label>
+  </div>
+  <div class="legend">
+    <span style="--c:#4f7fd1">запрос (цвета чередуются)</span>
+    <span style="--c:var(--idle)">слот простаивает</span>
+    <span style="--c:var(--future)">ещё не наступило</span>
+  </div>
+  <div class="panel">
+    <h2>Статический батч: ждём, пока закончат все восемь</h2>
+    <canvas id="cvS"></canvas>
+    <div class="metrics" id="mS"></div>
+  </div>
+  <div class="panel">
+    <h2>Непрерывный батч: место освободилось — сразу занято</h2>
+    <canvas id="cvC"></canvas>
+    <div class="metrics" id="mC"></div>
+  </div>
+  <div class="status" id="statusB"></div>
+  <p class="note">Упрощения: 24 запроса, 8 слотов в батче, все запросы уже стоят в очереди; на каждый запрос уходит столько шагов, сколько токенов в ответе (prefill и промпты не рисуем). Средняя длина ответа одна и та же при любом разбросе, меняется только разброс вокруг неё.</p>
+</section>
+
+<section id="view-m" hidden>
+  <div class="controls">
+    <label>Средний ответ <input type="range" id="mean" min="20" max="1000" step="10" value="200"><output id="meanOut">200</output></label>
+    <label>Максимум <select id="max"><option>512</option><option>1024</option><option selected>2048</option><option>4096</option></select></label>
+    <label>Размер блока <select id="blk"><option>8</option><option selected>16</option><option>32</option><option>64</option><option>128</option><option>256</option><option>512</option></select></label>
+    <button id="reseedM">Другой поток</button>
+  </div>
+  <div class="legend">
+    <span style="--c:#4f7fd1">токены запроса (цвет — запрос)</span>
+    <span style="--c:#f2b36b">зарезервировано, но пусто</span>
+    <span style="--c:var(--future)">свободно</span>
+  </div>
+  <div class="panel">
+    <h2>Резерв под максимум: кусок выделяется целиком и сразу</h2>
+    <canvas id="cvR"></canvas>
+    <div class="metrics" id="mR"></div>
+  </div>
+  <div class="panel">
+    <h2>Страницы: блок выдаётся, когда заполнен предыдущий</h2>
+    <canvas id="cvP"></canvas>
+    <div class="metrics" id="mP"></div>
+  </div>
+  <div class="status" id="statusM"></div>
+  <p class="note">Упрощения: память под кэш на 16 384 токена; кадр — «снимок» работающего сервера: у каждого запроса случайный возраст, длины ответов взяты из экспоненциального распределения с заданным средним и обрезаны максимумом. Запросы берутся по очереди, пока помещаются (для страниц — по уже занятой длине; что делать, когда блоки кончились при росте, не моделируем). Внешнюю фрагментацию между кусками резерва не считаем. Числа из статьи vLLM (20,4–38,2%) относятся к реальным нагрузкам и этим расчётом не воспроизводятся.</p>
+</section>
+
+<script id="core">
+// ---- core: pure functions, no DOM (checked by a node script) ----
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// n answer lengths with mean ~`mean`; spread in [0,1]: 0 -> all equal, 1 -> a few long answers (several times the mean), most short.
+// z is skewed (exponential), shifted to zero mean and scaled so that its minimum maps to -0.95: the mean stays put while the spread changes.
+function makeLengths(seed, n, mean, spread) {
+  const r = mulberry32(seed);
+  let z = Array.from({ length: n }, () => -Math.log(1 - r()));
+  const m = z.reduce((a, b) => a + b, 0) / n;
+  z = z.map(v => v - m);
+  const mx = Math.abs(Math.min(...z)) || 1;
+  return z.map(v => Math.max(1, Math.round(mean * (1 + 0.95 * spread * v / mx))));
+}
+// jobs: {id, slot, start, end}; the step range [start, end) is occupied.
+function scheduleStatic(L, slots) {
+  const jobs = []; let t = 0;
+  for (let i = 0; i < L.length; i += slots) {
+    const batch = L.slice(i, i + slots);
+    batch.forEach((len, k) => jobs.push({ id: i + k, slot: k, start: t, end: t + len }));
+    t += Math.max(...batch);
+  }
+  return { jobs, makespan: t };
+}
+// a slot that frees up takes the next queued request at once (queue is full at step 0)
+function scheduleContinuous(L, slots) {
+  const free = new Array(slots).fill(0), jobs = [];
+  L.forEach((len, id) => {
+    let s = 0;
+    for (let k = 1; k < slots; k++) if (free[k] < free[s]) s = k;
+    jobs.push({ id, slot: s, start: free[s], end: free[s] + len });
+    free[s] += len;
+  });
+  return { jobs, makespan: Math.max(...free) };
+}
+function busyUpTo(jobs, t) { return jobs.reduce((a, j) => a + Math.max(0, Math.min(j.end, t) - j.start), 0); }
+function utilisation(sch, slots, t) {
+  const tt = Math.min(t, sch.makespan);
+  return tt > 0 ? busyUpTo(sch.jobs, tt) / (slots * tt) : 0;
+}
+function doneBy(jobs, t) { return jobs.filter(j => j.end <= t).length; }
+function startedBy(jobs, t) { return jobs.filter(j => j.start < t).length; }
+
+// ---- KV memory ----
+// c: tokens already stored per request (in queue order). Returns how many requests fit and the block cost of each.
+function admit(c, policy, B, maxLen, capBlocks) {
+  const per = c.map(x => policy === 'reserve' ? Math.ceil(maxLen / B) : Math.ceil(x / B));
+  let used = 0, n = 0;
+  while (n < c.length && used + per[n] <= capBlocks) { used += per[n]; n++; }
+  return { n, per: per.slice(0, n), usedBlocks: used };
+}
+// Per-block map of memory: owner (-1 free) and tokens stored in that block. Paged blocks are scattered by a seeded shuffle.
+function layout(c, policy, B, maxLen, capBlocks, seed) {
+  const a = admit(c, policy, B, maxLen, capBlocks);
+  const cells = Array.from({ length: capBlocks }, () => ({ owner: -1, fill: 0 }));
+  let order = Array.from({ length: capBlocks }, (_, i) => i);
+  if (policy === 'paged') {
+    const r = mulberry32(seed ^ 0x9e3779b1);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  }
+  let p = 0;
+  for (let q = 0; q < a.n; q++) {
+    let left = c[q];
+    for (let b = 0; b < a.per[q]; b++) {
+      const f = Math.min(B, left); left -= f;
+      cells[order[p++]] = { owner: q, fill: f };
+    }
+  }
+  const stored = cells.reduce((s, x) => s + x.fill, 0);
+  const allocated = cells.filter(x => x.owner >= 0).length;
+  return { cells, n: a.n, stored, allocated, usefulOfAllocated: allocated ? stored / (allocated * B) : 0, storedOfAll: stored / (capBlocks * B) };
+}
+// request stream snapshot: final lengths ~ exponential(mean) clipped to [1,maxLen]; age uniform in (0,1]
+function makeSnapshot(seed, n, mean, maxLen) {
+  const r = mulberry32(seed);
+  return Array.from({ length: n }, () => {
+    const L = Math.min(maxLen, Math.max(1, Math.round(-mean * Math.log(1 - r()))));
+    return Math.max(1, Math.ceil(L * (1 - r())));
+  });
+}
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = x => (Math.round(x * 10) / 10).toString().replace('.', ',');
+const pct = x => Math.round(x * 100) + '%';
+const COLORS = ['#4f7fd1', '#7a62c4', '#2f9e8f', '#c46a9a'];
+const CAP_TOKENS = 16384;
+let seedB = 7, seedM = 11;
+
+// ---------- tab switching ----------
+function showTab(b) {
+  $('view-b').hidden = !b; $('view-m').hidden = b;
+  $('tab-b').setAttribute('aria-selected', b); $('tab-m').setAttribute('aria-selected', !b);
+  if (b) drawB(); else drawM();
+}
+$('tab-b').onclick = () => showTab(true);
+$('tab-m').onclick = () => showTab(false);
+
+function setup(cv, h) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth;
+  cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return { g, w, h };
+}
+
+// ---------- tab 1: who is in the batch ----------
+const SLOTS = 8, NREQ = 24, MEAN = 40;
+let t = 0, timer = null, S, C, T;
+function buildB() {
+  const L = makeLengths(seedB, NREQ, MEAN, +$('spread').value / 100);
+  S = scheduleStatic(L, SLOTS); C = scheduleContinuous(L, SLOTS);
+  T = Math.max(S.makespan, C.makespan);
+  S.L = L;
+}
+function drawSched(cv, sch) {
+  const { g, w, h } = setup(cv, 128), rh = h / SLOTS, x = v => v / T * w;
+  g.fillStyle = '#eef1f5'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#f6d5d0'; g.fillRect(0, 0, x(Math.min(t, sch.makespan)), h);
+  for (const j of sch.jobs) {
+    if (j.start >= t) continue;
+    const x0 = x(j.start), x1 = x(Math.min(j.end, t));
+    g.fillStyle = COLORS[j.id % COLORS.length];
+    g.fillRect(x0, j.slot * rh + 1, Math.max(0, x1 - x0 - 0.5), rh - 2);
+  }
+  g.strokeStyle = '#1d2430'; g.lineWidth = 1; g.beginPath(); g.moveTo(x(t) + .5, 0); g.lineTo(x(t) + .5, h); g.stroke();
+}
+function metricsB(sch, el) {
+  const done = doneBy(sch.jobs, t), started = startedBy(sch.jobs, t);
+  const fin = t >= sch.makespan;
+  el.innerHTML = `<span>Занято слотов: <b>${pct(utilisation(sch, SLOTS, t))}</b></span>` +
+    `<span>Готово: <b>${done}</b> из ${NREQ}</span><span>В очереди: <b>${NREQ - started}</b></span>` +
+    `<span>${fin ? 'Закончили за <b>' + sch.makespan + '</b> шагов' : 'Шаг: <b>' + t + '</b>'}</span>`;
+}
+function drawB() {
+  if ($('view-b').hidden) return;
+  drawSched($('cvS'), S); drawSched($('cvC'), C);
+  metricsB(S, $('mS')); metricsB(C, $('mC'));
+  const lens = S.L, mn = Math.min(...lens), mx = Math.max(...lens), mean = lens.reduce((a, b) => a + b, 0) / lens.length;
+  const head = `Длины ответов: от <b>${mn}</b> до <b>${mx}</b> токенов, в среднем <b>${fmt(mean)}</b>. `;
+  let msg;
+  if (t === 0) msg = head + 'Сначала предположите: насколько непрерывный батч обгонит статический при таком разбросе? Нажмите «До конца» и сверьтесь, потом двигайте разброс.';
+  else if (t < T) msg = head + 'Розовое — слот стоял пустым, а в очереди кто-то ждал. В статическом батче место занято, пока не допишет самый длинный из восьми.';
+  else {
+    const g = S.makespan / C.makespan;
+    msg = head + `Все 24 запроса: статический батч — <b>${S.makespan}</b> шагов, непрерывный — <b>${C.makespan}</b>. Видеокарта выдаёт токенов за шаг: <b>${fmt(S.L.reduce((a, b) => a + b, 0) / S.makespan)}</b> против <b>${fmt(S.L.reduce((a, b) => a + b, 0) / C.makespan)}</b>, выигрыш <b>×${fmt(g)}</b>. ` +
+      (g < 1.005 ? 'Длины одинаковые — всем освобождаться нечего, разницы нет совсем.' : 'Подвигайте разброс: чем сильнее длины отличаются, тем больше выигрыш; при нулевом разбросе он исчезает.');
+  }
+  $('statusB').innerHTML = msg;
+}
+function stopTimer() { if (timer) { clearInterval(timer); timer = null; $('run').textContent = '▶ Пуск'; } }
+function advance(n) { t = Math.min(T, t + n); drawB(); if (t >= T) stopTimer(); }
+$('run').onclick = () => {
+  if (timer) return stopTimer();
+  if (t >= T) t = 0;
+  $('run').textContent = '❚❚ Пауза';
+  timer = setInterval(() => advance(+$('speed').value), 60);
+};
+$('step').onclick = () => { stopTimer(); advance(1); };
+$('end').onclick = () => { stopTimer(); t = T; drawB(); };
+$('reset').onclick = () => { stopTimer(); t = 0; drawB(); };
+$('spread').oninput = () => { $('spreadOut').textContent = $('spread').value + '%'; stopTimer(); const f = t >= T; buildB(); t = f ? T : Math.min(t, T); drawB(); };
+$('reseed').onclick = () => { seedB++; stopTimer(); buildB(); t = 0; drawB(); };
+
+// ---------- tab 2: where the cache lies ----------
+function drawMem(cv, lay, B) {
+  const nb = lay.cells.length, cols = Math.min(nb, 64), rows = Math.ceil(nb / cols);
+  const { g, w, h } = setup(cv, 112), cw = w / cols, ch = h / rows;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  lay.cells.forEach((c, i) => {
+    const x = (i % cols) * cw, y = Math.floor(i / cols) * ch, gx = cw > 3 ? .5 : 0;
+    g.fillStyle = '#eef1f5'; g.fillRect(x + gx, y + gx, cw - 2 * gx, ch - 2 * gx);
+    if (c.owner < 0) return;
+    g.fillStyle = '#f2b36b'; g.fillRect(x + gx, y + gx, cw - 2 * gx, ch - 2 * gx);
+    const f = c.fill / B; g.fillStyle = COLORS[c.owner % COLORS.length];
+    g.fillRect(x + gx, y + gx + (ch - 2 * gx) * (1 - f), cw - 2 * gx, (ch - 2 * gx) * f);
+  });
+}
+function metricsM(lay, B, el) {
+  el.innerHTML = `<span>Запросов в памяти: <b>${lay.n}</b></span>` +
+    `<span>Выдано блоков: <b>${lay.allocated}</b> из ${lay.cells.length}</span>` +
+    `<span>Токены занимают: <b>${pct(lay.storedOfAll)}</b> всей памяти</span>` +
+    `<span>Полезно из выданного: <b>${pct(lay.usefulOfAllocated)}</b></span>`;
+}
+function drawM() {
+  if ($('view-m').hidden) return;
+  const mean = +$('mean').value, maxLen = +$('max').value, B = +$('blk').value, capB = CAP_TOKENS / B;
+  const c = makeSnapshot(seedM, 400, mean, maxLen);
+  const R = layout(c, 'reserve', B, maxLen, capB, seedM), P = layout(c, 'paged', B, maxLen, capB, seedM);
+  drawMem($('cvR'), R, B); drawMem($('cvP'), P, B); metricsM(R, B, $('mR')); metricsM(P, B, $('mP'));
+  let msg = `Средний ответ — <b>${mean}</b> токенов, максимум <b>${maxLen}</b>. ` +
+    `Сколько запросов поместилось: резерв — <b>${R.n}</b>, страницы — <b>${P.n}</b> (<b>×${fmt(P.n / Math.max(1, R.n))}</b>). `;
+  if (B >= maxLen) msg += 'Блок равен максимуму — это и есть старая схема, разницы нет.';
+  else if (B >= maxLen / 4) msg += 'Блок сравним с максимумом: страницы почти не отличаются от резерва. Попробуйте блок поменьше.';
+  else msg += `Оранжевое в резерве — места, купленные «на всякий случай». Подвигайте средний ответ: чем он короче максимума, тем больше пустует; а у страниц пустует только хвост последнего блока.`;
+  $('statusM').innerHTML = msg;
+}
+['mean', 'max', 'blk'].forEach(id => $(id).oninput = () => { $('meanOut').textContent = $('mean').value; drawM(); });
+$('blk').onchange = $('max').onchange = drawM;
+$('reseedM').onclick = () => { seedM++; drawM(); };
+
+window.addEventListener('resize', () => { drawB(); drawM(); });
+buildB(); drawB();
+</script>
+</body>
+</html>
