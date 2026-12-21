@@ -17,14 +17,14 @@
   .modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   .modes button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
   button, select { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
-  select { max-width: 100%; }
+  select { max-width: 100%; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
-  .row label { color: var(--muted); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+  .row label { color: var(--muted); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
   .layer { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .layer input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
   .layer b { font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 8.5em; }
   .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 600px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
   .tops { display: grid; gap: 6px; }

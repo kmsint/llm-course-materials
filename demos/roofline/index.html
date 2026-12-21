@@ -13,7 +13,7 @@
   h1 { font-size: 18px; margin: 0 0 4px; }
   .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
   .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-bottom: 12px; }
-  @media (max-width: 700px) { .controls { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { .controls { grid-template-columns: 1fr; } }
   .ctl label.t { display: block; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
   .ctl label.t b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .ctl input[type=range] { width: 100%; accent-color: var(--calc); margin: 0; }
@@ -21,20 +21,20 @@
   .seg button { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
   .seg button.on { background: var(--calc); border-color: var(--calc); color: #fff; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
   svg { width: 100%; height: auto; display: block; }
   svg text { font: 11px system-ui, sans-serif; fill: var(--muted); }
   .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
-  @media (max-width: 700px) { .nums { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 600px) { .nums { grid-template-columns: 1fr 1fr; } }
   .num { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
   .num .l { font-size: 12px; color: var(--muted); min-height: 2.9em; }
   .num b { font-size: 20px; font-variant-numeric: tabular-nums; }
   .status { padding: 8px 12px; border-left: 4px solid var(--calc); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 4.4em; font-size: 14px; }
   .status.mem { border-color: var(--mem); background: #eef4ff; }
   .note { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
-  @media (max-width: 700px) { .status { min-height: 7.4em; } }
+  @media (max-width: 600px) { .status { min-height: 7.4em; } }
 </style>
 </head>
 <body>
