@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logit lens: как ответ вызревает по слоям</title>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --bar: #7aa2e3; --hit: #d9480f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .modes button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button, select { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  select { max-width: 100%; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
+  .row label { color: var(--muted); font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+  .layer { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .layer input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
+  .layer b { font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 8.5em; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .tops { display: grid; gap: 6px; }
+  .top { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 3.6em; gap: 8px; align-items: center; height: 26px; }
+  .top .tk { font: 13px/1.2 ui-monospace, Menlo, Consolas, monospace; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .top .tr { background: #e7ebf1; border-radius: 4px; height: 18px; overflow: hidden; }
+  .top .fill { height: 100%; background: var(--bar); border-radius: 4px; transition: width .2s ease-out; }
+  .top.hit .fill { background: var(--hit); }
+  .top .pc { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .rest { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 1.4em; }
+  svg { display: block; width: 100%; height: auto; touch-action: none; cursor: pointer; }
+  svg text { font: 11px system-ui, sans-serif; fill: var(--muted); }
+  .chartbox { position: relative; }
+  .hidden-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    background: var(--panel); color: var(--muted); font-size: 14px; padding: 0 20px; }
+  .hidden-msg[hidden] { display: none; }
+  .status { margin-top: 12px; padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 7em; font-size: 14px; }
+  .note { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Logit lens: как ответ вызревает по слоям</h1>
+<p class="sub">Берём поток последнего токена после блока k, пропускаем через последнюю нормализацию и выходную матрицу и смотрим, какое продолжение там «записано». Реальные расчёты двух моделей, не игрушка.</p>
+
+<div class="row">
+  <div class="modes" id="models" role="group" aria-label="Модель" style="margin:0"></div>
+  <label>Затравка <select id="prompt"></select></label>
+  <label><input type="checkbox" id="guess"> Скрыть линию, пока я угадываю</label>
+</div>
+
+<div class="layer">
+  <span>Слой</span>
+  <input type="range" id="layer" min="1" max="12" step="1" value="1" aria-label="Номер блока">
+  <b id="layer-label"></b>
+</div>
+
+<div class="grid">
+  <div class="panel">
+    <h2>Топ-5 продолжений на этом слое</h2>
+    <div class="tops" id="tops"></div>
+    <div class="rest" id="rest"></div>
+  </div>
+  <div class="panel">
+    <h2>Вероятность итогового ответа по слоям</h2>
+    <div class="chartbox">
+      <svg id="chart" viewBox="0 0 360 180" role="img" aria-label="Вероятность итогового ответа по блокам"></svg>
+      <div class="hidden-msg" id="hidden-msg" hidden>Угадайте, на каком слое ответ вырастет. Снимите галочку, чтобы проверить.</div>
+    </div>
+  </div>
+</div>
+
+<div class="status" id="status"></div>
+<p class="note">Линза — грубый инструмент: промежуточные слои никто не учил говорить на языке выходной матрицы, поэтому у Qwen ранние слои выдают мусор. Затравка и ответ — по одному токену за раз, а не слово целиком.</p>
+
+<script src="data.js"></script>
+<script>
+// CORE-START
+// Pure functions over the precomputed data (build_data.py). No DOM here.
+function layersOf(prompt) { return prompt.layers; }
+function topAt(prompt, layer) { return prompt.layers[layer - 1].top; }          // layer is 1-based: block number
+function answerProbAt(prompt, layer) { return prompt.layers[layer - 1].answer_p; }
+function restMass(top) { return Math.max(0, 1 - top.reduce((s, t) => s + t[1], 0)); }
+// First block from which the top-1 token equals the final answer at every later block as well.
+function lockLayer(prompt) {
+  const L = prompt.layers.length;
+  let k = L;
+  while (k > 1 && prompt.layers[k - 2].top[0][0] === prompt.answer) k--;
+  return k;
+}
+// First block at which the final answer is at least the top-1 token (even if it later loses it).
+function firstTop1(prompt) {
+  for (let k = 1; k <= prompt.layers.length; k++) if (prompt.layers[k - 1].top[0][0] === prompt.answer) return k;
+  return null;
+}
+// Compact range string of blocks where predicate holds, e.g. "4–9, 12".
+function ranges(ks) {
+  const out = []; let a = null, b = null;
+  for (const k of ks) {
+    if (a === null) { a = b = k; } else if (k === b + 1) { b = k; } else { out.push(a === b ? "" + a : a + "–" + b); a = b = k; }
+  }
+  if (a !== null) out.push(a === b ? "" + a : a + "–" + b);
+  return out.join(", ");
+}
+// CORE-END
+
+const DATA = window.LENS_DATA;
+const $ = id => document.getElementById(id);
+let mi = 0, pi = 0, layer = 1;
+
+function fmtTok(t) { return "«" + t.replace(/\n/g, "↵") + "»"; }
+function pct(p) { return p >= 0.995 ? "99%+" : p < 0.0005 ? "<0,1%" : (p * 100).toFixed(p < 0.1 ? 1 : 0).replace(".", ",") + "%"; }
+function esc(s) { return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+const cur = () => DATA.models[mi].prompts[pi];
+
+function buildModels() {
+  $("models").innerHTML = DATA.models.map((m, i) =>
+    `<button data-i="${i}" aria-pressed="${i === mi}">${esc(m.label)}</button>`).join("");
+  $("models").onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    mi = +b.dataset.i; pi = 0; buildModels(); buildPrompts(); setRange(); render();
+  };
+}
+function buildPrompts() {
+  $("prompt").innerHTML = DATA.models[mi].prompts.map((p, i) => `<option value="${i}">${esc(p.prompt)}</option>`).join("");
+  $("prompt").value = pi;
+}
+function setRange() {
+  const L = DATA.models[mi].n_layers;
+  $("layer").max = L; layer = Math.min(layer, L); $("layer").value = layer;
+}
+
+const CW = 360, CH = 180, ML = 34, MR = 10, MT = 10, MB = 34;
+function render() {
+  const m = DATA.models[mi], p = cur(), L = m.n_layers;
+  $("layer-label").textContent = "после блока " + layer + " из " + L;
+  const top = topAt(p, layer);
+  $("tops").innerHTML = top.map(t =>
+    `<div class="top${t[0] === p.answer ? " hit" : ""}"><span class="tk" title="${esc(t[0])}">${esc(fmtTok(t[0]))}</span>` +
+    `<span class="tr"><span class="fill" style="display:block;width:${(t[1] * 100).toFixed(1)}%"></span></span>` +
+    `<span class="pc">${pct(t[1])}</span></div>`).join("");
+  $("rest").textContent = "Все остальные токены вместе: " + pct(restMass(top));
+
+  const x = k => ML + (k - 1) / (L - 1) * (CW - ML - MR);
+  const y = v => MT + (1 - v) * (CH - MT - MB);
+  let s = "";
+  for (const v of [0, 0.5, 1]) s += `<line x1="${ML}" x2="${CW - MR}" y1="${y(v)}" y2="${y(v)}" stroke="#d9dee6"/><text x="${ML - 5}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`;
+  const ticks = L <= 12 ? [1, 4, 8, 12] : [1, 6, 12, 18, 24];
+  for (const k of ticks) s += `<text x="${x(k)}" y="${CH - 19}" text-anchor="middle">${k}</text>`;
+  s += `<text x="${(ML + CW - MR) / 2}" y="${CH - 3}" text-anchor="middle">номер блока</text>`;
+  s += `<polyline fill="none" stroke="#7aa2e3" stroke-width="2" points="${p.layers.map((l, i) => x(i + 1).toFixed(1) + "," + y(l.answer_p).toFixed(1)).join(" ")}"/>`;
+  s += `<line x1="${x(layer)}" x2="${x(layer)}" y1="${MT}" y2="${CH - MB}" stroke="#e8710a" stroke-dasharray="4 3"/>`;
+  s += `<circle cx="${x(layer)}" cy="${y(answerProbAt(p, layer))}" r="5" fill="#e8710a"/>`;
+  $("chart").innerHTML = s;
+  $("hidden-msg").hidden = !$("guess").checked;
+
+  const lock = lockLayer(p), ft = firstTop1(p);
+  const hitLayers = []; p.layers.forEach((l, i) => { if (l.top[0][0] === p.answer) hitLayers.push(i + 1); });
+  const fin = answerProbAt(p, L);
+  let t = `Итоговый ответ модели: ${fmtTok(p.answer)}, ${pct(fin)}. `;
+  if ($("guess").checked) { $("status").textContent = t + "Подвигайте ползунок и решите, на каком блоке ответ станет самым вероятным."; return; }
+  if (hitLayers.length === 0) t += "";
+  else if (lock === ft) t += `Он становится самым вероятным с блока ${lock} и остаётся им до конца. `;
+  else t += `Самым вероятным он бывает на блоках ${ranges(hitLayers)}. `;
+  t += `На блоке ${layer} ответу отдано ${pct(answerProbAt(p, layer))}`;
+  const lead = top[0];
+  t += lead[0] === p.answer ? "." : `, а лидирует ${fmtTok(lead[0])} (${pct(lead[1])}).`;
+  if (lock === L && L > 1 && p.layers[L - 2].top[0][0] !== p.answer) t += " Самый вероятный токен меняется только на последнем блоке.";
+  $("status").textContent = t;
+}
+
+$("layer").addEventListener("input", e => { layer = +e.target.value; render(); });
+$("prompt").addEventListener("change", e => { pi = +e.target.value; render(); });
+$("guess").addEventListener("change", render);
+$("chart").addEventListener("pointerdown", function mv(e) {
+  const r = $("chart").getBoundingClientRect(), L = DATA.models[mi].n_layers;
+  const fx = (e.clientX - r.left) / r.width * CW;
+  layer = Math.min(L, Math.max(1, Math.round((fx - ML) / (CW - ML - MR) * (L - 1)) + 1));
+  $("layer").value = layer; render();
+});
+
+buildModels(); buildPrompts(); setRange(); render();
+</script>
+</body>
+</html>
