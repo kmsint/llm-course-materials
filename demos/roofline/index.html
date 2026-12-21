@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roofline: почему батч почти бесплатный</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --calc: #e8710a; --mem: #2f6fd0; --ok: #2c8a4b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-bottom: 12px; }
+  @media (max-width: 700px) { .controls { grid-template-columns: 1fr; } }
+  .ctl label.t { display: block; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
+  .ctl label.t b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--calc); margin: 0; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  .seg button.on { background: var(--calc); border-color: var(--calc); color: #fff; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font: 11px system-ui, sans-serif; fill: var(--muted); }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  @media (max-width: 700px) { .nums { grid-template-columns: 1fr 1fr; } }
+  .num { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .num .l { font-size: 12px; color: var(--muted); min-height: 2.9em; }
+  .num b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .status { padding: 8px 12px; border-left: 4px solid var(--calc); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 4.4em; font-size: 14px; }
+  .status.mem { border-color: var(--mem); background: #eef4ff; }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  @media (max-width: 700px) { .status { min-height: 7.4em; } }
+</style>
+</head>
+<body>
+<h1>Roofline: почему батч почти бесплатный</h1>
+<p class="sub">Один шаг генерации: каждый вес читается из памяти один раз и участвует в двух операциях на каждого пользователя батча. Двигайте батч и смотрите, что упирается: память или вычисления.</p>
+
+<div class="controls">
+  <div class="ctl"><label class="t">Видеокарта</label><div class="seg" id="gpu"></div></div>
+  <div class="ctl"><label class="t">Формат весов (вычисления остаются в bf16)</label><div class="seg" id="fmt"></div></div>
+  <div class="ctl"><label class="t">Модель: <b id="nv"></b> млрд параметров</label><input type="range" id="n" min="1" max="70" step="1" value="7"></div>
+  <div class="ctl"><label class="t">Батч (пользователей сразу): <b id="bv"></b></label><input type="range" id="b" min="0" max="10" step="0.05" value="0"></div>
+</div>
+
+<div class="grid2">
+  <div class="panel"><h2>Roofline: что видеокарта успевает</h2><svg id="roof" viewBox="0 0 400 260" role="img" aria-label="График roofline"></svg></div>
+  <div class="panel"><h2>Время одного шага</h2><svg id="time" viewBox="0 0 400 260" role="img" aria-label="Время шага в зависимости от батча"></svg></div>
+</div>
+
+<div class="nums">
+  <div class="num"><div class="l">чтение весов из памяти</div><b id="tm"></b></div>
+  <div class="num"><div class="l">вычисления</div><b id="tc"></b></div>
+  <div class="num"><div class="l">токенов/с на пользователя</div><b id="tu"></b></div>
+  <div class="num"><div class="l">токенов/с суммарно</div><b id="tt"></b></div>
+</div>
+<div class="status" id="status"></div>
+<p class="note">Упрощения: кэш прошлых токенов не учтён (он появится в разделе 11, и из-за него «бесплатный» участок короче), накладные расходы и сеть не учтены. Скорости — паспортные плотные bf16 из урока 9.1; в fp8 и 4 битах уменьшаются только байты весов.</p>
+
+<script>
+/* ---- core (checked by a node script; no DOM here) ---- */
+const GPUS = {
+  a100: { name: 'A100', tflops: 312, tbs: 2.0 },
+  h100: { name: 'H100', tflops: 990, tbs: 3.35 },
+};
+const FORMATS = { bf16: { name: 'bf16', bytes: 2 }, fp8: { name: 'fp8', bytes: 1 }, int4: { name: '4 бита', bytes: 0.5 } };
+
+// N = parameters, bytes = bytes per weight, B = batch.
+function memTime(gpu, N, bytes) { return N * bytes / (gpu.tbs * 1e12); }          // s: weights are read once per step
+function compTime(gpu, N, B) { return 2 * N * B / (gpu.tflops * 1e12); }           // s: 2 ops per weight per user
+function stepTime(gpu, N, bytes, B) { return Math.max(memTime(gpu, N, bytes), compTime(gpu, N, B)); }
+function intensity(bytes, B) { return 2 * B / bytes; }                              // ops per byte read
+function gpuIntensity(gpu) { return gpu.tflops / gpu.tbs; }                          // the bend of the roof
+function achieved(gpu, I) { return Math.min(gpu.tflops, I * gpu.tbs); }              // TFLOPS on the roof
+function bendBatch(gpu, bytes) { return gpuIntensity(gpu) * bytes / 2; }             // batch where compute = memory
+function perUser(gpu, N, bytes, B) { return 1 / stepTime(gpu, N, bytes, B); }
+function total(gpu, N, bytes, B) { return B / stepTime(gpu, N, bytes, B); }
+/* ---- end core ---- */
+
+const el = id => document.getElementById(id);
+const S = { gpu: 'h100', fmt: 'bf16' };
+const fmtNum = (x, d = 1) => x.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+const fmtMs = s => { const ms = s * 1000; return ms >= 100 ? fmtNum(ms, 0) + ' мс' : ms >= 1 ? fmtNum(ms, 1) + ' мс' : fmtNum(ms, 3) + ' мс'; };
+const fmtTok = x => x >= 1000 ? fmtNum(x, 0) : x >= 100 ? fmtNum(x, 0) : fmtNum(x, 1);
+const batch = () => Math.round(Math.pow(2, +el('b').value));
+
+function seg(id, items, key) {
+  const box = el(id);
+  Object.entries(items).forEach(([k, v]) => {
+    const b = document.createElement('button'); b.textContent = v.name; b.dataset.k = k;
+    b.onclick = () => { S[key] = k; render(); };
+    box.appendChild(b);
+  });
+}
+seg('gpu', GPUS, 'gpu'); seg('fmt', FORMATS, 'fmt');
+
+// log-scaled svg helper
+function mk(W, H, m, x0, x1, y0, y1) {
+  const lx = v => m.l + (Math.log(v) - Math.log(x0)) / (Math.log(x1) - Math.log(x0)) * (W - m.l - m.r);
+  const ly = v => H - m.b - (Math.log(v) - Math.log(y0)) / (Math.log(y1) - Math.log(y0)) * (H - m.t - m.b);
+  return { lx, ly };
+}
+function grid(sc, W, H, m, xt, yt, xl, yl, yfmt) {
+  let s = '';
+  xt.forEach(v => { const x = sc.lx(v); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="#e6eaf0"/><text x="${x}" y="${H - m.b + 13}" text-anchor="middle">${fmtNum(v, 0)}</text>`; });
+  yt.forEach(v => { const y = sc.ly(v); s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="#e6eaf0"/><text x="${m.l - 4}" y="${y + 4}" text-anchor="end">${yfmt(v)}</text>`; });
+  s += `<text x="${(m.l + W - m.r) / 2}" y="${H - 4}" text-anchor="middle">${xl}</text>`;
+  s += `<text x="10" y="${(m.t + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 10 ${(m.t + H - m.b) / 2})">${yl}</text>`;
+  return s;
+}
+const pts = (a, f) => a.map(([x, y], i) => (i ? 'L' : 'M') + f(x, y)).join(' ');
+
+function drawRoof(g, bytes, B) {
+  const W = 400, H = 260, m = { l: 44, r: 12, t: 12, b: 38 };
+  const sc = mk(W, H, m, 0.6, 5000, 1, 2000);
+  let s = grid(sc, W, H, m, [1, 4, 16, 64, 256, 1024, 4096], [1, 10, 100, 1000], 'операций на байт (интенсивность)', 'терафлопс', v => v);
+  const Ib = gpuIntensity(g);
+  const roof = [[1, achieved(g, 1)], [Ib, g.tflops], [4096, g.tflops]];
+  s += `<path d="${pts(roof, (x, y) => sc.lx(x) + ',' + sc.ly(y))}" fill="none" stroke="#1d2430" stroke-width="2.2"/>`;
+  s += `<line x1="${sc.lx(Ib)}" x2="${sc.lx(Ib)}" y1="${m.t}" y2="${H - m.b}" stroke="#1d2430" stroke-dasharray="3 3"/>`;
+  s += `<text x="${sc.lx(Ib) + 4}" y="${m.t + 12}" style="fill:#1d2430">излом ≈ ${fmtNum(Ib, 1)}</text>`;
+  const I = intensity(bytes, B), y = achieved(g, I), mem = I < Ib;
+  s += `<circle cx="${sc.lx(I)}" cy="${sc.ly(y)}" r="7" fill="${mem ? 'var(--mem)' : 'var(--calc)'}" stroke="#fff" stroke-width="2"/>`;
+  el('roof').innerHTML = s;
+}
+function drawTime(g, N, bytes, B) {
+  const W = 400, H = 260, m = { l: 52, r: 12, t: 12, b: 38 };
+  const lo = Math.min(memTime(g, N, bytes), compTime(g, N, 1)) , hi = compTime(g, N, 1024);
+  const y0 = Math.pow(10, Math.floor(Math.log10(lo * 1000) - 0.01)), y1 = Math.pow(10, Math.ceil(Math.log10(hi * 1000) + 0.01));
+  const sc = mk(W, H, m, 1, 1024, y0, y1);
+  const yt = []; for (let e = Math.log10(y0); e <= Math.log10(y1) + 1e-9; e++) yt.push(Math.pow(10, e));
+  let s = grid(sc, W, H, m, [1, 4, 16, 64, 256, 1024], yt, 'батч', 'мс на шаг', v => fmtNum(v, 3));
+  const xs = []; for (let i = 0; i <= 100; i++) xs.push(Math.pow(1024, i / 100));
+  const line = (f, col, w, dash) => `<path d="${pts(xs.map(x => [x, f(x) * 1000]), (x, y) => sc.lx(x) + ',' + sc.ly(y))}" fill="none" stroke="${col}" stroke-width="${w}" ${dash ? 'stroke-dasharray="5 4"' : ''}/>`;
+  s += line(x => memTime(g, N, bytes), 'var(--mem)', 1.6, true);
+  s += line(x => compTime(g, N, x), 'var(--calc)', 1.6, true);
+  s += line(x => stepTime(g, N, bytes, x), '#1d2430', 2.6, false);
+  s += `<text x="${m.l + 6}" y="${m.t + 12}" style="fill:var(--mem)">чтение весов</text><text x="${m.l + 6}" y="${m.t + 25}" style="fill:var(--calc)">вычисления</text><text x="${m.l + 6}" y="${m.t + 38}" style="fill:#1d2430">шаг = большее из двух</text>`;
+  const t = stepTime(g, N, bytes, B) * 1000;
+  s += `<circle cx="${sc.lx(B)}" cy="${sc.ly(t)}" r="6" fill="#1d2430" stroke="#fff" stroke-width="2"/>`;
+  el('time').innerHTML = s;
+}
+
+function render() {
+  const g = GPUS[S.gpu], f = FORMATS[S.fmt], N = +el('n').value * 1e9, B = batch();
+  document.querySelectorAll('#gpu button').forEach(b => b.classList.toggle('on', b.dataset.k === S.gpu));
+  document.querySelectorAll('#fmt button').forEach(b => b.classList.toggle('on', b.dataset.k === S.fmt));
+  el('nv').textContent = el('n').value; el('bv').textContent = B;
+  const tm = memTime(g, N, f.bytes), tc = compTime(g, N, B), st = Math.max(tm, tc);
+  el('tm').textContent = fmtMs(tm); el('tc').textContent = fmtMs(tc);
+  el('tu').textContent = fmtTok(perUser(g, N, f.bytes, B)); el('tt').textContent = fmtTok(total(g, N, f.bytes, B));
+  drawRoof(g, f.bytes, B); drawTime(g, N, f.bytes, B);
+  const bend = bendBatch(g, f.bytes), memb = tm >= tc;
+  const one = stepTime(g, N, f.bytes, 1), s = el('status');
+  s.className = 'status' + (memb ? ' mem' : '');
+  s.innerHTML = memb
+    ? `<b>Упираемся в память.</b> Видеокарта ${g.name} успела бы перемножить всё за ${fmtMs(tc)}, но веса читаются ${fmtMs(tm)}. ${B === 1 ? 'Один пользователь не загружает вычисления почти совсем: попробуйте увеличить батч.' : `Шаг при батче ${B} почти такой же, как при батче 1 (${fmtMs(one)}), а суммарная скорость выросла в ${fmtNum(B * one / st, 1)} ×.`} Излом при батче ≈ ${fmtNum(bend, 1)}.`
+    : `<b>Упираемся в вычисления.</b> Батч ${B} больше излома (≈ ${fmtNum(bend, 1)}): память уже успевает, шаг растёт вместе с батчем, и каждый новый пользователь замедляет всех остальных. Суммарная скорость больше не растёт.`;
+}
+['n', 'b'].forEach(i => el(i).addEventListener('input', render));
+render();
+</script>
+</body>
+</html>
