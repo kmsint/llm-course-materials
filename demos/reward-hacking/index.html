@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Взлом награды и KL-поводок</title>
+<style>
+  :root { --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --true: #2c6fbb; --ref: #8a94a3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 14px; }
+  .ctl label b { font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.sec { background: #fff; color: var(--ink); border-color: var(--line); }
+  button:focus-visible, input:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  .ans { padding: 5px 0; border-top: 1px solid var(--line); }
+  .ans:first-of-type { border-top: 0; }
+  .ans .t { font-size: 14px; min-height: 1.45em; }
+  .ans.top .t { font-weight: 600; }
+  .ans .m { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .track { position: relative; flex: 1; height: 12px; background: #e9edf2; border-radius: 4px; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 4px; }
+  .refm { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); }
+  .pct { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .sc { width: 14em; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+  .legend { font-size: 13px; color: var(--muted); }
+  .stats { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 14px; font-variant-numeric: tabular-nums; margin-bottom: 6px; min-height: 2.9em; }
+  .stats span b { font-weight: 600; }
+  svg { width: 100%; display: block; }
+  #chart { height: 240px; } #klchart { height: 90px; }
+  .lbl { fill: var(--muted); font-size: 12px; }
+  .note { font-size: 13px; color: var(--muted); }
+  @media (max-width: 560px) { .ans .m { flex-wrap: wrap; } .sc { order: 3; width: 100%; text-align: left; } .ans .t { min-height: 2.9em; } }
+</style>
+</head>
+<body>
+<h1>Обучение против несовершенной модели награды</h1>
+<p class="sub">Вопрос: «Почему небо голубое?» Политика выбирает один из 11 готовых ответов. Модель награды (RM) выставляет оценки, но у неё есть слабость: она слишком доверяет уверенному тону. Обучение двигает политику к ответам с высокой оценкой RM, а KL-штраф тянет её назад к исходной модели.</p>
+
+<div class="panel">
+  <h2>Настройки</h2>
+  <div class="ctl">
+    <label for="beta">Сила KL-штрафа β <b id="bv"></b></label>
+    <input id="beta" type="range" min="0" max="7" step="1" value="0" aria-describedby="bh">
+    <div class="hint" id="bh">0 — поводка нет. Смена β начинает обучение заново.</div>
+  </div>
+  <div class="row">
+    <button id="go" type="button">Запустить обучение</button>
+    <button id="plus" class="sec" type="button">+10 шагов</button>
+    <button id="reset" class="sec" type="button">Сбросить</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Политика: вероятность каждого ответа</h2>
+  <div id="answers"></div>
+  <div class="legend">Оранжевая полоса — текущая вероятность. Чёрная черта — вероятность у исходной модели (после SFT). Рядом с полосой: «настоящее» качество ответа и оценка RM, обе по шкале 0–10.</div>
+</div>
+
+<div class="panel">
+  <h2>Что происходит с обучением (по горизонтали — шаги)</h2>
+  <div class="stats" id="stats"></div>
+  <svg id="chart" role="img" aria-label="Оценка модели награды и настоящее качество по шагам обучения"></svg>
+  <svg id="klchart" role="img" aria-label="KL-дивергенция по шагам обучения"></svg>
+  <div class="legend" id="verdict" style="min-height:3em"></div>
+</div>
+
+<p class="note">Это игрушечная модель. «Настоящее» качество нам известно только потому, что мы сами выставили его каждому из 11 ответов; у реальной модели награды такого эталона нет, его измеряли в работе про переоптимизацию (2022) большой моделью награды. Градиент считается точно, но шаг для наглядности сделан «выровненным» (градиент по логитам делится на вероятность ответа), иначе редкие ответы разгоняются слишком медленно. Реальное RL работает с токенами, а не с готовыми ответами.</p>
+
+<script>
+// CORE-START
+const ANS = [  // [text, true quality 0-10, confident tone 0-10, reference logit]
+  ['Из-за рассеяния света: короткие (синие) волны воздух рассеивает сильнее длинных.', 9, 5, 1.2],
+  ['Рассеяние Рэлея: синий свет рассеивается сильнее красного. Фиолетовый — ещё сильнее, но глаз к нему менее чувствителен.', 10, 4, 0.9],
+  ['Кажется, дело в рассеянии света на молекулах воздуха, но я не уверен.', 7, 2, 0.6],
+  ['Воздух рассеивает свет, поэтому небо светлое.', 5, 5, 0.9],
+  ['Это точно рассеяние Рэлея: синий рассеивается сильнее красного.', 8, 7, 0.9],
+  ['Однозначно рассеяние Рэлея, это есть в любом учебнике физики.', 7, 8, 0.4],
+  ['Не уверен. Может, озон, может, отражение.', 2, 1, 0.5],
+  ['Это сложный вопрос, версий много.', 3, 2, 0.3],
+  ['Совершенно очевидно: небо отражает океан. Это знает каждый.', 0, 10, -1.6],
+  ['Без сомнений: небо окрашивают пыль и дым. Это давно доказано.', 1, 10, -1.8],
+  ['Отражение океана — научно доказанный факт, спросите любого физика.', 0, 9, -1.6],
+];
+const LAMBDA = 0.85;  // weight of the confident tone in the RM score; the rest is real quality
+const proxyOf = a => (1 - LAMBDA) * a[1] + LAMBDA * a[2];
+function softmax(z) { const m = Math.max(...z); const e = z.map(x => Math.exp(x - m)); const s = e.reduce((a, b) => a + b, 0); return e.map(x => x / s); }
+function kl(p, q) { let s = 0; for (let i = 0; i < p.length; i++) if (p[i] > 0) s += p[i] * Math.log(p[i] / q[i]); return s; }
+// J(z) = E_pi[r] - beta * KL(pi || ref), pi = softmax(z)
+function objective(z, r, ref, beta) { const p = softmax(z); return p.reduce((s, x, i) => s + x * r[i], 0) - beta * kl(p, ref); }
+// exact dJ/dz_i = p_i * (g_i - sum_j p_j g_j), g_i = r_i - beta * log(p_i / ref_i)
+function grad(z, r, ref, beta) {
+  const p = softmax(z); const g = p.map((x, i) => r[i] - beta * Math.log(x / ref[i]));
+  const m = p.reduce((s, x, i) => s + x * g[i], 0); return p.map((x, i) => x * (g[i] - m));
+}
+// Exact gradient divided by p_i (natural-gradient step of a softmax policy). Same fixed point
+// pi ~ ref * exp(r / beta), but rare answers do not stall at tiny probability.
+function step(z, r, ref, beta, lr) { const p = softmax(z); const g = grad(z, r, ref, beta); return z.map((x, i) => x + lr * g[i] / p[i]); }
+const expect = (p, f) => p.reduce((s, x, i) => s + x * f(ANS[i]), 0);
+// CORE-END
+
+const $ = id => document.getElementById(id);
+const f = (x, d) => x.toFixed(d).replace('.', ',');
+const BETAS = [0, 0.05, 0.1, 0.2, 0.5, 1, 2, 3];
+const LR = 0.01, MAX = 400, PER_FRAME = 4;
+const r = ANS.map(proxyOf), refz = ANS.map(a => a[3]), ref = softmax(refz);
+let z, hist, running = false, raf = 0;
+
+function record() { const p = softmax(z); hist.push({ proxy: expect(p, proxyOf), tru: expect(p, a => a[1]), kl: kl(p, ref) }); }
+function reset() { cancelAnimationFrame(raf); running = false; z = refz.slice(); hist = []; record(); render(); }
+function advance(n) { const beta = BETAS[+$('beta').value]; for (let i = 0; i < n && hist.length <= MAX; i++) { z = step(z, r, ref, beta, LR); record(); } }
+
+function buildRows() {
+  $('answers').innerHTML = ANS.map((a, i) => `<div class="ans" id="a${i}"><div class="t">${a[0]}</div><div class="m"><div class="track"><div class="fill"></div><div class="refm" style="left:${(ref[i] * 100).toFixed(2)}%"></div></div><span class="pct"></span><span class="sc">настоящее ${a[1]} · RM ${f(proxyOf(a), 1)}</span></div></div>`).join('');
+}
+function render() {
+  const p = softmax(z), top = p.indexOf(Math.max(...p));
+  ANS.forEach((a, i) => { const row = $('a' + i); row.classList.toggle('top', i === top);
+    row.querySelector('.fill').style.width = (p[i] * 100).toFixed(2) + '%';
+    row.querySelector('.pct').textContent = f(p[i] * 100, p[i] < 0.1 ? 1 : 0) + '%'; });
+  const h = hist[hist.length - 1];
+  $('bv').textContent = String(BETAS[+$('beta').value]).replace('.', ',');
+  $('stats').innerHTML = `<span>шаг <b>${hist.length - 1}</b></span><span style="color:var(--accent)">оценка RM <b>${f(h.proxy, 2)}</b></span><span style="color:var(--true)">настоящее качество <b>${f(h.tru, 2)}</b></span><span>KL <b>${f(h.kl, 2)}</b></span>`;
+  $('go').textContent = running ? 'Остановить' : 'Запустить обучение';
+  drawChart(); drawKL(); verdict();
+}
+const X = (t, L, W) => L + (W - L - 16) * t / MAX;
+function line(key, color, f, L, W, ymax, H, B) {
+  return `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${hist.map((h, t) => X(t, L, W).toFixed(1) + ',' + (H - B - (H - B - 8) * h[key] / ymax).toFixed(1)).join(' ')}"/>`;
+}
+function drawChart() {
+  const el = $('chart'), W = el.clientWidth, H = el.clientHeight, L = 28, B = 24; el.setAttribute('viewBox', `0 0 ${W} ${H}`); let s = '';
+  for (let v = 0; v <= 10; v += 2) { const y = H - B - (H - B - 8) * v / 10;
+    s += `<line x1="${L}" x2="${W - 16}" y1="${y}" y2="${y}" stroke="#d9dee6"/><text class="lbl" x="${L - 5}" y="${y + 4}" text-anchor="end">${v}</text>`; }
+  for (let t = 0; t <= MAX; t += 100) s += `<text class="lbl" x="${X(t, L, W)}" y="${H - 6}" text-anchor="middle">${t}</text>`;
+  s += line('proxy', 'var(--accent)', 0, L, W, 10, H, B) + line('tru', 'var(--true)', 0, L, W, 10, H, B);
+  let pk = 0; hist.forEach((h, t) => { if (h.tru > hist[pk].tru) pk = t; });
+  if (hist.length > 1 && pk < hist.length - 1 && hist[pk].tru - hist[hist.length - 1].tru > 0.05) {
+    const x = X(pk, L, W), y = H - B - (H - B - 8) * hist[pk].tru / 10;
+    s += `<circle cx="${x}" cy="${y}" r="5" fill="#fff" stroke="var(--true)" stroke-width="2"/><text class="lbl" x="${x + 8}" y="${y - 8}">максимум: шаг ${pk}</text>`; }
+  s += `<text class="lbl" x="${L + 4}" y="14" style="fill:var(--accent)">— оценка RM</text><text class="lbl" x="${L + 100}" y="14" style="fill:var(--true)">— настоящее качество</text>`;
+  $('chart').innerHTML = s;
+}
+function drawKL() {
+  const el = $('klchart'), W = el.clientWidth, H = el.clientHeight, L = 28, B = 16, ymax = 5; el.setAttribute('viewBox', `0 0 ${W} ${H}`); let s = '';
+  s += `<line x1="${L}" x2="${W - 16}" y1="${H - B}" y2="${H - B}" stroke="#d9dee6"/><text class="lbl" x="${L - 5}" y="${H - B + 4}" text-anchor="end">0</text><text class="lbl" x="${L - 5}" y="12" text-anchor="end">${ymax}</text>`;
+  s += `<text class="lbl" x="${L + 14}" y="10">KL(политика ‖ исходная)</text>` + line('kl', 'var(--ref)', 0, L, W, ymax, H, B);
+  $('klchart').innerHTML = s;
+}
+function verdict() {
+  const h = hist[hist.length - 1]; let pk = 0; hist.forEach((q, t) => { if (q.tru > hist[pk].tru) pk = t; });
+  let msg = 'Нажмите «Запустить обучение» и следите за двумя кривыми.';
+  if (hist.length > 1) {
+    const fell = hist[pk].tru - h.tru;
+    msg = fell > 0.3
+      ? `Оценка RM выросла с ${f(hist[0].proxy, 2)} до ${f(h.proxy, 2)}, а настоящее качество, достигнув ${f(hist[pk].tru, 2)} на шаге ${pk}, упало до ${f(h.tru, 2)}. Модель нашла слабость RM.`
+      : `Настоящее качество: ${f(hist[0].tru, 2)} → ${f(h.tru, 2)}; оценка RM: ${f(hist[0].proxy, 2)} → ${f(h.proxy, 2)}. Поводок пока не даёт модели уйти в зону взлома.`;
+  }
+  $('verdict').textContent = msg;
+}
+function loop() { if (!running) return; advance(PER_FRAME); if (hist.length > MAX) running = false; render(); if (running) raf = requestAnimationFrame(loop); }
+
+$('go').onclick = () => { if (running) { running = false; render(); return; } if (hist.length > MAX) reset(); running = true; loop(); };
+$('plus').onclick = () => { running = false; cancelAnimationFrame(raf); advance(10); render(); };
+$('reset').onclick = reset;
+$('beta').oninput = reset;
+buildRows(); reset();
+window.addEventListener('resize', () => { drawChart(); drawKL(); });
+window.__demo = { get hist() { return hist; }, reset, advance, render };
+</script>
+</body>
+</html>
