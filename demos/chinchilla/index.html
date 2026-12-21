@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бюджет вычислений: размер модели или данные</title>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --curve: #2f7dd1; --opt: #2b8a3e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; align-items: center; }
+  .sl { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 280px; }
+  .sl input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .sl b { font-variant-numeric: tabular-nums; min-width: 6.5em; text-align: right; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .grp > span { color: var(--muted); font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  svg { display: block; width: 100%; height: auto; }
+  .metrics { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 4px 20px; margin: 12px 0 8px; font-size: 14px; }
+  @media (max-width: 520px) { .metrics { grid-template-columns: minmax(0,1fr); } }
+  .metrics b { font-variant-numeric: tabular-nums; }
+  .status { padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 6.6em; font-size: 14px; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+  .note a { color: var(--curve); }
+</style>
+</head>
+<body>
+<h1>Один бюджет: большая модель или больше данных?</h1>
+<p class="sub">Бюджет C фиксирован, число токенов выводится из него по правилу C = 6·N·D. Двигая размер модели, вы меняете и число токенов.</p>
+
+<div class="row">
+  <label class="sl">Бюджет C <b id="c-val"></b>
+    <input type="range" id="c" min="20" max="26" step="0.05" value="23" aria-label="Бюджет вычислений, логарифм"></label>
+  <label class="sl">Размер модели <b id="k-val"></b>
+    <input type="range" id="k" min="-1.5" max="1.5" step="0.01" value="0" aria-label="Отклонение размера модели от оптимума"></label>
+</div>
+<div class="row">
+  <div class="grp"><span>Уже обученные:</span>
+    <button data-m="gpt3">GPT-3</button><button data-m="gopher">Gopher</button>
+    <button data-m="chin">Chinchilla</button><button data-m="llama">Llama 3 8B</button>
+    <button id="opt">В оптимум</button></div>
+  <div class="grp"><span>Подгонка:</span>
+    <button data-f="epoch" aria-pressed="true">Epoch AI, 2024</button>
+    <button data-f="hoff" aria-pressed="false">DeepMind, 2022</button></div>
+</div>
+
+<div class="panel">
+  <svg id="chart" style="height:290px" viewBox="0 0 640 290" role="img" aria-label="Предсказанный лосс при фиксированном бюджете в зависимости от размера модели"></svg>
+</div>
+
+<div class="metrics">
+  <span>Параметров N: <b id="r-n"></b></span>
+  <span>Токенов D = C/6N: <b id="r-d"></b></span>
+  <span>Токенов на параметр: <b id="r-r"></b></span>
+  <span>Предсказанный лосс: <b id="r-l"></b></span>
+  <span>Оптимум при этом бюджете: <b id="r-o"></b></span>
+  <span>Лишний лосс против оптимума: <b id="r-x"></b></span>
+</div>
+<div class="status" id="status"></div>
+<p class="note">Игрушечная кривая, нужная для интуиции. Формула лосса L(N, D) = E + A/N^α + B/D^β из статьи <a href="https://arxiv.org/abs/2203.15556" target="_blank" rel="noopener">Hoffmann et al., 2022</a>. «DeepMind, 2022» — константы из самой статьи (E = 1,69; A = 406,4; B = 410,7; α = 0,34; β = 0,28), «Epoch AI, 2024» — перепроверка <a href="https://arxiv.org/abs/2404.10102" target="_blank" rel="noopener">Besiroglu et al., 2024</a> (E = 1,8172; A = 482,01; B = 2085,43; α = 0,3478; β = 0,3658). Подгонка работает там, где были данные: модели до 16 млрд параметров. Точки GPT-3, Gopher и Llama 3 лежат за этой областью, их лосс — экстраполяция, а числа параметров и токенов взяты из текста урока. Масштаб лосса абсолютного смысла не имеет, важна форма кривой.</p>
+
+<script>
+(() => {
+  // CORE START
+  const FITS = {
+    hoff:  { E: 1.69,   A: 406.4,  B: 410.7,   a: 0.34,   b: 0.28 },
+    epoch: { E: 1.8172, A: 482.01, B: 2085.43, a: 0.3478, b: 0.3658 },
+  };
+  const loss = (f, N, D) => f.E + f.A / Math.pow(N, f.a) + f.B / Math.pow(D, f.b);
+  const tokensFor = (C, N) => C / (6 * N);                 // C = 6 N D
+  // d/dN [A N^-a + B (C/6N)^-b] = 0  =>  N^(a+b) = (a A / (b B)) (C/6)^b
+  const optN = (f, C) => Math.pow(f.a * f.A / (f.b * f.B) * Math.pow(C / 6, f.b), 1 / (f.a + f.b));
+  // CORE END
+
+  const MODELS = {
+    gpt3:   { N: 175e9, D: 300e9,  name: "GPT-3: 175 млрд параметров, 300 млрд токенов" },
+    gopher: { N: 280e9, D: 300e9,  name: "Gopher: 280 млрд параметров, 300 млрд токенов" },
+    chin:   { N: 70e9,  D: 1.4e12, name: "Chinchilla: 70 млрд параметров, 1,4 трлн токенов" },
+    llama:  { N: 8e9,   D: 15e12,  name: "Llama 3 8B: 8 млрд параметров, 15 трлн токенов" },
+  };
+  const $ = id => document.getElementById(id);
+  let W = 640, H = 290;
+  const L = 48, R = 16, T = 14, B = 40;
+  const X0 = 8, X1 = 13;
+  let fitKey = "epoch", model = null;
+
+  const px = lx => L + (lx - X0) / (X1 - X0) * (W - L - R);
+  const ru = (x, d = 1) => x.toFixed(d).replace(".", ",");
+  function human(x) {
+    if (x >= 1e12) return ru(x / 1e12, x >= 1e13 ? 0 : 1) + " трлн";
+    if (x >= 1e9) return ru(x / 1e9, x >= 1e11 ? 0 : 1) + " млрд";
+    return ru(x / 1e6, 0) + " млн";
+  }
+  const sci = x => { const e = Math.floor(Math.log10(x)); return ru(x / Math.pow(10, e) + 1e-9, 1) + "·10" + String(e).replace(/\d/g, d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]); };
+
+  function state() {
+    const f = FITS[fitKey];
+    const lc = +$("c").value, C = Math.pow(10, lc);
+    const No = optN(f, C);
+    let N = No * Math.pow(10, +$("k").value);
+    return { f, C, No, N, D: tokensFor(C, N) };
+  }
+
+  function render() {
+    W = $("chart").parentNode.clientWidth - 24 || 640; H = W < 500 ? 270 : 290;
+    $("chart").setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const { f, C, No, N, D } = state();
+    const Lo = loss(f, No, tokensFor(C, No)), Lc = loss(f, N, D);
+    const y0 = Lo - 0.1, y1 = Lo + 0.9;
+    const py = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+    let s = "";
+    for (let i = 0; i <= 4; i++) {
+      const v = y0 + (y1 - y0) * i / 4;
+      s += `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}" stroke="#e3e7ee"/>` +
+           `<text x="${L - 6}" y="${py(v) + 4}" text-anchor="end" font-size="12" fill="#5d6878">${ru(v, 2)}</text>`;
+    }
+    for (let lx = X0; lx <= X1; lx++) {
+      if (W < 500 && (lx - X0) % 2) continue;
+      s += `<text x="${px(lx)}" y="${H - 20}" text-anchor="${lx === X1 ? "end" : "middle"}" font-size="12" fill="#5d6878">${human(Math.pow(10, lx)).replace(",0", "")}</text>`;
+    }
+    s += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle" font-size="12" fill="#5d6878">${W < 500 ? "размер модели N (лог. шкала)" : "размер модели N (логарифмическая шкала); правее: модель меньше, токенов больше"}</text>`;
+    s += `<text x="12" y="${(T + H - B) / 2}" font-size="12" fill="#5d6878" text-anchor="middle" transform="rotate(-90 12 ${(T + H - B) / 2})">лосс</text>`;
+    let d = "";
+    for (let i = 0; i <= 200; i++) {
+      const lx = X0 + (X1 - X0) * i / 200, n = Math.pow(10, lx);
+      const v = Math.min(loss(f, n, tokensFor(C, n)), y1 + 5);
+      d += (i ? "L" : "M") + px(lx).toFixed(1) + " " + py(v).toFixed(1);
+    }
+    s += `<clipPath id="cp"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath>`;
+    s += `<path d="${d}" fill="none" stroke="#2f7dd1" stroke-width="3" clip-path="url(#cp)"/>`;
+    const ox = px(Math.log10(No));
+    s += `<line x1="${ox}" x2="${ox}" y1="${T}" y2="${H - B}" stroke="#2b8a3e" stroke-dasharray="4 4"/>`;
+    s += `<circle cx="${ox}" cy="${py(Lo)}" r="6" fill="#2b8a3e"/><text x="${ox + 9}" y="${py(Lo) - 8}" font-size="12" fill="#2b8a3e">оптимум</text>`;
+    const cx = px(Math.log10(N)), cy = Math.min(Math.max(py(Lc), T + 6), H - B - 6);
+    if (Math.abs(Lc - Lo) > 1e-9) s += `<circle cx="${cx}" cy="${cy}" r="7" fill="#e8710a" stroke="#fff" stroke-width="2"/>`;
+    $("chart").innerHTML = s;
+
+    $("c-val").textContent = sci(C) + " FLOP";
+    const k = +$("k").value;
+    $("k-val").textContent = Math.abs(k) < 0.005 ? "оптимум" : "×" + ru(Math.pow(10, k), Math.abs(k) < 0.3 || k < -1 ? 2 : 1) + " к оптимуму";
+    $("r-n").textContent = human(N);
+    $("r-d").textContent = human(D);
+    $("r-r").textContent = ru(D / N, D / N >= 100 ? 0 : 1);
+    $("r-l").textContent = ru(Lc, 3);
+    $("r-o").textContent = `${human(No)} параметров, ${human(tokensFor(C, No))} токенов (${ru(tokensFor(C, No) / No, 1)} на параметр)`;
+    $("r-x").textContent = "+" + ru(Lc - Lo, 3);
+    for (const b of document.querySelectorAll("[data-m]")) b.setAttribute("aria-pressed", String(b.dataset.m === model));
+    const mm = model && MODELS[model];
+    $("status").textContent = mm
+      ? `${mm.name}. Бюджет по правилу 6ND: ${sci(6 * mm.N * mm.D)} FLOP. На этом бюджете оптимум по выбранной подгонке — ${human(No)} параметров и ${human(tokensFor(C, No))} токенов; токенов на параметр у этой модели: ${ru(mm.D / mm.N, mm.D / mm.N >= 100 ? 0 : 1)}.`
+      : "Сдвиньте размер модели от оптимума в обе стороны. Вправо — модель меньше, токенов больше; влево — наоборот. Сначала предскажите: во сколько раз можно промахнуться, прежде чем лосс заметно вырастет? Потом переключите подгонку: от неё зависит, сколько токенов на параметр считается оптимальным.";
+  }
+
+  function setModel(key) {
+    const m = MODELS[key], f = FITS[fitKey];
+    const C = 6 * m.N * m.D;
+    $("c").value = Math.min(26, Math.max(20, Math.log10(C)));
+    $("k").value = Math.log10(m.N / optN(f, Math.pow(10, +$("c").value)));
+    model = key;
+    render();
+  }
+  $("c").addEventListener("input", () => { model = null; render(); });
+  $("k").addEventListener("input", () => { model = null; render(); });
+  $("opt").addEventListener("click", () => { $("k").value = 0; model = null; render(); });
+  for (const b of document.querySelectorAll("[data-m]")) b.addEventListener("click", () => setModel(b.dataset.m));
+  for (const b of document.querySelectorAll("[data-f]")) b.addEventListener("click", () => {
+    fitKey = b.dataset.f;
+    for (const o of document.querySelectorAll("[data-f]")) o.setAttribute("aria-pressed", String(o === b));
+    if (model) setModel(model); else render();
+  });
+  window.addEventListener("resize", render);
+  window.__core = { FITS, loss, tokensFor, optN };
+  render();
+})();
+</script>
+</body>
+</html>
