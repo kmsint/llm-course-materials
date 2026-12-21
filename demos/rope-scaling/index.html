@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Растяжка RoPE: какие стрелки замедляют</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --good: #2e9e5b; --bad: #d33a2c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  svg { width: 100%; height: auto; display: block; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; }
+  button { font: inherit; font-size: 14px; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.on { border-color: var(--accent); background: #fff6ec; }
+  .ctl { display: grid; grid-template-columns: 9.5em 1fr 4.6em; gap: 6px 8px; align-items: center; font-size: 14px; margin-bottom: 6px; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+  .ctl output { text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 420px) { .ctl { grid-template-columns: 7.5em 1fr 4.2em; font-size: 13px; } }
+  .presets { min-height: 34px; }
+  .read { font-size: 14px; line-height: 1.5; min-height: 16em; }
+  @media (max-width: 760px) { .read { min-height: 19em; } }
+  .read b { font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 6px; font-weight: 600; font-size: 13px; }
+  .tag.good { background: #e3f4ea; color: #1d6b3d; } .tag.bad { background: #fde6e3; color: #a3281d; } .tag.neutral { background: #eaeef3; color: var(--muted); }
+  .summary { font-size: 14px; line-height: 1.55; min-height: 6.2em; }
+  @media (max-width: 760px) { .summary { min-height: 11em; } }
+  .summary b { font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; margin-top: 4px; }
+  .legend .sw { font-style: normal; display: inline-block; width: 12px; height: 3px; margin-right: 5px; vertical-align: 3px; background: var(--c); }
+  .note { color: var(--muted); font-size: 13px; margin: 0; }
+  text { font-family: inherit; }
+</style>
+</head>
+<body>
+<h1>Растяжка RoPE: какие стрелки замедляют</h1>
+<p class="sub">У вектора 32 пары координат, у каждой своя скорость вращения («стрелка»). Выберите метод растяжки и посмотрите, что он делает со скоростями и что видит модель на позиции <i>p</i>.</p>
+
+<div class="panel">
+  <div class="row" id="methods"></div>
+  <div class="ctl"><label for="s">множитель <i>s</i></label><input id="s" type="range" min="1" max="64" value="8"><output id="so"></output></div>
+  <div class="row" style="margin:0"><span style="font-size:14px;padding:6px 4px 0 0">Обучающая длина <i>L</i>:</span><span class="row" id="lens" style="margin:0"></span></div>
+  <div id="newlen" class="note" style="margin-top:6px;min-height:2.9em"></div>
+</div>
+
+<div class="two">
+  <div class="panel">
+    <h2>Скорости стрелок (рад на токен, лог-шкала)</h2>
+    <svg id="plot" viewBox="0 0 360 250" aria-label="Скорость каждой пары до и после растяжки"></svg>
+    <div class="legend"><span style="--c:#aeb7c4"><em class="sw"></em>исходные скорости</span><span style="--c:var(--accent)"><em class="sw"></em>после метода</span><span>пунктир: 1 оборот за <i>L</i> и за <i>L·s</i></span></div>
+    <p class="note" style="margin-top:6px">Нажмите на график, чтобы выбрать пару.</p>
+  </div>
+  <div class="panel">
+    <h2>Одна стрелка</h2>
+    <div class="ctl"><label for="pair">пара №</label><input id="pair" type="range" min="1" max="32" value="14"><output id="pairo"></output></div>
+    <div class="ctl"><label for="p">позиция <i>p</i></label><input id="p" type="range" min="0" max="32768" value="20000"><output id="po"></output></div>
+    <div class="row presets" id="presets"></div>
+    <div style="display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;align-items:start">
+      <svg id="dial" viewBox="-1.1 -1.1 2.2 2.2" aria-label="Циферблат выбранной пары"></svg>
+      <div class="read" id="read"></div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Сводка по всем 32 парам на позиции <i>p</i> = <span id="sump"></span></h2>
+  <div class="summary" id="summary"></div>
+</div>
+
+<p class="note">Игрушечная модель: размер вектора головы 64 (32 пары), base = 10 000, как в уроке про RoPE. Формулы: интерполяция позиций — Chen et al., 2023 (arXiv 2306.15595), NTK-aware и YaRN — Peng et al., 2023 (arXiv 2309.00071; у YaRN α = 1, β = 32). Упрощение: демка считает только углы. Как модель реагирует на «новый» угол, она не показывает. Запрос стоит на позиции <i>p</i>, ключ — в начале текста, поэтому угол между ними равен <i>p</i>·скорость.</p>
+
+<script src="core.js"></script>
+<script>
+const R = window.RopeScaling;
+const D = 64, BASE = 10000, NP = D / 2;
+const METHODS = [['none', 'без растяжки'], ['pi', 'интерполяция (PI)'], ['ntk', 'NTK-aware'], ['yarn', 'YaRN']];
+const LENS = [2048, 4096, 8192];
+const st = { method: 'pi', s: 8, L: 4096, pair: 13, p: 20000 };
+const NS = 'http://www.w3.org/2000/svg';
+const el = id => document.getElementById(id);
+const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+const fmt = (x, n = 3) => Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('ru-RU') : (+x.toPrecision(n)).toString().replace('.', ',');
+const fmtSci = x => x >= 0.01 ? fmt(x, 2) : x.toExponential(1).replace('e-', '·10⁻').replace('.', ',');
+
+function buttons(host, items, key, onPick) {
+  items.forEach(([v, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.v = v;
+    b.onclick = () => { onPick(v); };
+    host.appendChild(b);
+  });
+}
+buttons(el('methods'), METHODS, 'method', v => { st.method = v; render(); });
+buttons(el('lens'), LENS.map(l => [l, fmt(l)]), 'L', v => { st.L = +v; render(); });
+
+// Plot geometry: x = pair index, y = log10(theta).
+const PL = { x0: 38, x1: 350, y0: 10, y1: 214, lo: -4.3, hi: 0.15 };
+const X = i => PL.x0 + (PL.x1 - PL.x0) * i / (NP - 1);
+const Y = t => PL.y0 + (PL.y1 - PL.y0) * (PL.hi - Math.log10(t)) / (PL.hi - PL.lo);
+const plot = el('plot');
+const ticks = mk('g', {}, plot);
+const sup = n => String(n).replace('-', '⁻').replace(/\d/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]);
+function drawTicks(minE) {
+  ticks.textContent = '';
+  for (let e = 0; e >= minE; e--) {
+    mk('line', { x1: PL.x0, x2: PL.x1, y1: Y(Math.pow(10, e)), y2: Y(Math.pow(10, e)), stroke: '#e3e7ee' }, ticks);
+    mk('text', { x: PL.x0 - 5, y: Y(Math.pow(10, e)) + 3.5, 'text-anchor': 'end', 'font-size': 10, fill: '#5d6878' }, ticks).textContent = e === 0 ? '1' : '10' + sup(e);
+  }
+}
+[1, 8, 16, 24, 32].forEach(n => {
+  const t = mk('text', { x: X(n - 1), y: 230, 'text-anchor': 'middle', 'font-size': 10, fill: '#5d6878' }, plot); t.textContent = n;
+});
+mk('text', { x: (PL.x0 + PL.x1) / 2, y: 245, 'text-anchor': 'middle', 'font-size': 10, fill: '#5d6878' }, plot).textContent = 'номер пары: быстрые слева, медленные справа';
+const gOne = mk('line', { x1: PL.x0, x2: PL.x1, stroke: '#7a8699', 'stroke-dasharray': '4 3' }, plot);
+const gOneT = mk('text', { x: PL.x0 + 3, 'text-anchor': 'start', 'font-size': 9.5, fill: '#5d6878' }, plot);
+const gTwo = mk('line', { x1: PL.x0, x2: PL.x1, stroke: '#7a8699', 'stroke-dasharray': '4 3' }, plot);
+const gTwoT = mk('text', { x: PL.x0 + 3, 'text-anchor': 'start', 'font-size': 9.5, fill: '#5d6878' }, plot);
+const selLine = mk('line', { y1: PL.y0, y2: PL.y1, stroke: '#1d2430', 'stroke-width': 1, opacity: .35 }, plot);
+const origPath = mk('polyline', { fill: 'none', stroke: '#aeb7c4', 'stroke-width': 2 }, plot);
+const newPath = mk('polyline', { fill: 'none', stroke: '#e8710a', 'stroke-width': 2.5 }, plot);
+const dots = [];
+for (let i = 0; i < NP; i++) dots.push(mk('circle', { r: 3, fill: '#e8710a' }, plot));
+const selDot = mk('circle', { r: 6, fill: 'none', stroke: '#1d2430', 'stroke-width': 1.5 }, plot);
+const hit = mk('rect', { x: PL.x0 - 4, y: PL.y0, width: PL.x1 - PL.x0 + 8, height: PL.y1 - PL.y0 + 4, fill: 'transparent', style: 'cursor:pointer' }, plot);
+hit.addEventListener('click', ev => {
+  const r = plot.getBoundingClientRect(); const vx = (ev.clientX - r.left) / r.width * 360;
+  const i = Math.round((vx - PL.x0) / (PL.x1 - PL.x0) * (NP - 1));
+  st.pair = Math.max(0, Math.min(NP - 1, i)); render();
+});
+
+// Dial.
+const dial = el('dial');
+mk('circle', { cx: 0, cy: 0, r: 1, fill: '#fff', stroke: '#d9dee6', 'stroke-width': 0.05 }, dial);
+const seen = mk('path', { fill: '#cfeedd', stroke: 'none' }, dial);
+for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; mk('line', { x1: .9 * Math.sin(a), y1: -.9 * Math.cos(a), x2: Math.sin(a), y2: -Math.cos(a), stroke: '#9aa5b5', 'stroke-width': 0.03 }, dial); }
+const ghost = mk('line', { x1: 0, y1: 0, stroke: '#aeb7c4', 'stroke-width': 0.06, 'stroke-linecap': 'round' }, dial);
+const hand = mk('line', { x1: 0, y1: 0, stroke: '#2b3445', 'stroke-width': 0.1, 'stroke-linecap': 'round' }, dial);
+mk('circle', { cx: 0, cy: 0, r: 0.07, fill: '#2b3445' }, dial);
+const setHand = (l, a, r) => { l.setAttribute('x2', r * Math.sin(a)); l.setAttribute('y2', -r * Math.cos(a)); };
+
+function presets(Lp) {
+  const host = el('presets'); host.textContent = '';
+  const cand = [[1, '1'], [st.L, `${fmt(st.L)} (конец обучения)`], [20000, '20 000'], [Lp - 1, `${fmt(Lp - 1)} (конец текста)`]];
+  const seenV = new Set();
+  cand.forEach(([v, label]) => {
+    if (v < 0 || v > Lp || seenV.has(v)) return; seenV.add(v);
+    const b = document.createElement('button'); b.textContent = label; b.onclick = () => { st.p = v; render(); }; host.appendChild(b);
+  });
+}
+
+let lastPresetKey = '';
+function render() {
+  const { method, s, L } = st, Lp = L * s;
+  el('s').value = s; el('so').textContent = '×' + s;
+  [...el('methods').children].forEach(b => b.classList.toggle('on', b.dataset.v === method));
+  [...el('lens').children].forEach(b => b.classList.toggle('on', +b.dataset.v === L));
+  el('newlen').innerHTML = `Новая длина <i>L·s</i> = <b>${fmt(Lp)}</b> токенов` + (method === 'none' ? ' (без растяжки модель просто получает такой длинный текст)' : '');
+  st.p = Math.min(st.p, Lp);
+  const pr = el('p'); pr.max = Lp; pr.value = st.p; el('po').textContent = fmt(st.p);
+  el('pair').value = st.pair + 1; el('pairo').textContent = st.pair + 1;
+  const key = L + ':' + s; if (key !== lastPresetKey) { presets(Lp); lastPresetKey = key; }
+
+  const th = R.baseFreqs(D, BASE), nw = R.scaledFreqs(method, s, L, D, BASE);
+  const minE = Math.floor(Math.log10(Math.min(th[NP - 1], nw[NP - 1], R.TWO_PI / Lp)));
+  PL.lo = minE - 0.15; drawTicks(minE);
+  origPath.setAttribute('points', th.map((t, i) => `${X(i)},${Y(t)}`).join(' '));
+  newPath.setAttribute('points', nw.map((t, i) => `${X(i)},${Y(t)}`).join(' '));
+  nw.forEach((t, i) => { dots[i].setAttribute('cx', X(i)); dots[i].setAttribute('cy', Y(t)); });
+  const y1 = Y(R.TWO_PI / L), y2 = Y(R.TWO_PI / Lp);
+  gOne.setAttribute('y1', y1); gOne.setAttribute('y2', y1); gTwo.setAttribute('y1', y2); gTwo.setAttribute('y2', y2);
+  gOneT.setAttribute('y', y1 - 3); gOneT.textContent = '1 оборот за L';
+  gTwoT.setAttribute('y', y2 - 3); gTwoT.textContent = s > 1 ? '1 оборот за L·s' : ''; gTwo.style.display = s > 1 ? '' : 'none';
+  selLine.setAttribute('x1', X(st.pair)); selLine.setAttribute('x2', X(st.pair));
+  selDot.setAttribute('cx', X(st.pair)); selDot.setAttribute('cy', Y(nw[st.pair]));
+
+  const i = st.pair, info = R.pairInfo(th[i], nw[i], L, st.p);
+  const a = info.angle, A = info.seenMax;
+  // Dial: green sector = angles the training saw; hand = angle at p.
+  if (info.fullCircle) seen.setAttribute('d', 'M 0 -1 A 1 1 0 1 1 0 1 A 1 1 0 1 1 0 -1 Z');
+  else seen.setAttribute('d', `M 0 0 L 0 -1 A 1 1 0 ${A > Math.PI ? 1 : 0} 1 ${Math.sin(A)} ${-Math.cos(A)} Z`);
+  setHand(hand, a, 0.85); hand.setAttribute('stroke', info.isNew ? '#d33a2c' : '#2b3445');
+  setHand(ghost, st.p * th[i], 0.7);
+
+  const turnsNow = a / R.TWO_PI, turnsSeen = A / R.TWO_PI;
+  const verdictAngle = info.isNew ? '<span class="tag bad">новый угол</span>' : '<span class="tag good">знакомый угол</span>';
+  const seenTxt = info.fullCircle
+    ? `Обучение видело <b>все</b> направления: за <i>L</i> эта пара делала оборотов: ${fmt(turnsSeen, 3)}.`
+    : `Обучение видело углы от 0 до <b>${fmt(A)}</b> рад (${fmt(turnsSeen * 100, 2)}% оборота, зелёный сектор).`;
+  let nb;
+  if (info.fast) {
+    nb = info.slowdown > 1.1
+      ? `<span class="tag bad">соседи хуже</span> скорость упала в ${fmt(info.slowdown, 2)} раз`
+      : `<span class="tag good">соседи как раньше</span> скорость почти не изменилась`;
+    if (info.slowdown <= 1.1 && info.slowdown > 1.0001) nb = `<span class="tag good">соседи почти как раньше</span> скорость упала в ${fmt(info.slowdown, 3)} раз`;
+    if (info.slowdown <= 1.0001) nb = `<span class="tag good">соседи как раньше</span> скорость не тронута`;
+  } else {
+    nb = `<span class="tag neutral">дальняя пара</span> соседей различала и раньше плохо; её работа — большие расстояния`;
+  }
+  el('read').innerHTML =
+    `Скорость: было <b>${fmtSci(th[i])}</b>, стало <b>${fmtSci(nw[i])}</b> рад/токен.<br>` +
+    `Угол на позиции ${fmt(st.p)}: <b>${fmt(a)}</b> рад (оборотов: ${fmt(turnsNow, 3)}). ${verdictAngle}<br>` +
+    `${seenTxt}<br>` +
+    `Поворот между токенами <i>p</i> и <i>p</i>+1: <b>${fmt(nw[i] * 180 / Math.PI, 3)}°</b> (было ${fmt(th[i] * 180 / Math.PI, 3)}°). ${nb}`;
+
+  const sm = R.summary(method, s, L, D, BASE, st.p);
+  el('sump').textContent = fmt(st.p);
+  let extra = '';
+  if (method === 'yarn') extra = `<br>YaRN ещё умножает запросы и ключи на <b>${fmt(R.temperature(s), 4)}</b> (0,1·ln <i>s</i> + 1), чтобы вернуть вниманию резкость; на углы это не влияет.`;
+  el('summary').innerHTML =
+    `Пар с <b>новым углом</b> (экстраполяция): <b>${sm.extrapolated}</b> из ${sm.pairs}.<br>` +
+    `Быстрых пар (≥ 1 оборота за <i>L</i>): ${sm.fast}; из них замедлено <b>более чем вдвое</b>: <b>${sm.fastSlowed}</b>.` + extra;
+}
+el('s').addEventListener('input', e => { st.s = +e.target.value; render(); });
+el('p').addEventListener('input', e => { st.p = +e.target.value; render(); });
+el('pair').addEventListener('input', e => { st.pair = +e.target.value - 1; render(); });
+render();
+</script>
+</body>
+</html>
