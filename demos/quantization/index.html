@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Линейка квантования: один выброс и блоки</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa; --accent: #e8710a; --base: #c9d3e1; --bad: #c62828; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; align-items: center; }
+  .row .lab { font-size: 14px; color: var(--muted); min-width: 6.5em; }
+  button { font: inherit; font-size: 14px; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.on { border-color: var(--accent); background: #fff6ec; }
+  button:disabled { opacity: .45; cursor: default; }
+  .ctl { display: grid; grid-template-columns: 8.5em 1fr 4.6em; gap: 6px 8px; align-items: center; font-size: 14px; margin-bottom: 4px; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+  .ctl output { text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 480px) { .ctl { grid-template-columns: 6.2em 1fr 4.4em; } .cap { min-height: 8em; } #bpwNote { min-height: 8em !important; } }
+  .ctl.off { opacity: .45; }
+  h2 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
+  .cap { font-size: 13px; color: var(--muted); min-height: 4.4em; margin-top: 4px; }
+  svg { display: block; width: 100%; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .stat { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-height: 4.6em; }
+  .stat .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .stat.bad .v { color: var(--bad); }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin: 6px 0 0; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 1px; background: var(--c); }
+  .note { font-size: 13px; color: var(--muted); margin: 0; }
+</style>
+</head>
+<body>
+<h1>Один выброс на линейке квантования</h1>
+<p class="sub">Игрушечная модель: 64 «веса» из колокола (псевдослучайные, одни и те же при каждом открытии) и один выброс, которым вы управляете. Нажмите пресет или крутите ручки сами.</p>
+
+<div class="panel">
+  <div class="row"><span class="lab">Пресеты</span><span id="presets" class="row" style="margin:0"></span></div>
+  <div class="row"><span class="lab">Способ</span><span id="methods" class="row" style="margin:0"></span></div>
+  <div class="ctl" id="bitsCtl"><label for="bits">бит на число</label><input id="bits" type="range" min="2" max="8" value="4"><output id="bitsO"></output></div>
+  <div class="row"><span class="lab">Размер блока</span><span id="blocks" class="row" style="margin:0"></span></div>
+  <div class="ctl"><label for="mult">выброс больше обычных</label><input id="mult" type="range" min="0" max="14" value="0"><output id="multO"></output></div>
+  <div class="ctl" id="posCtl"><label for="pos">позиция выброса</label><input id="pos" type="range" min="1" max="64" value="40"><output id="posO"></output></div>
+</div>
+
+<div class="panel">
+  <h2 id="lineTitle"></h2>
+  <svg id="line" height="86"></svg>
+  <div class="cap" id="lineCap"></div>
+</div>
+
+<div class="panel">
+  <h2>Каждый вес: исходный и восстановленный</h2>
+  <svg id="bars" height="210"></svg>
+  <div class="legend"><span style="--c:#8995a8">исходный</span><span style="--c:var(--accent)">восстановленный</span><span style="--c:var(--bad)">ошибка</span><span style="--c:#dfe5ee">границы блоков (чередуются)</span></div>
+  <div class="cap" id="pick"></div>
+</div>
+
+<div class="panel">
+  <div class="stats">
+    <div class="stat" id="stErr"><div class="v"></div><div class="k">средняя ошибка |исходный − восстановленный|</div></div>
+    <div class="stat" id="stBase"><div class="v"></div><div class="k">та же настройка, но без выброса (×1)</div></div>
+    <div class="stat" id="stZero"><div class="v"></div><div class="k">весов округлилось в ноль</div></div>
+    <div class="stat" id="stBpw"><div class="v"></div><div class="k">бит на вес, с учётом шагов</div></div>
+  </div>
+  <p class="note" id="bpwNote" style="margin-top:8px;min-height:2.9em"></p>
+</div>
+
+<script>
+// ===== CORE START =====
+// NF4 levels: bitsandbytes/functional.py, create_normal_map(offset=0.9677083, use_extra_value=True),
+// the same 16 values as in the QLoRA paper (Dettmers et al., 2023).
+const NF4 = [-1.0, -0.6961928009986877, -0.5250730514526367, -0.39491748809814453,
+  -0.28444138169288635, -0.18477343022823334, -0.09105003625154495, 0.0,
+  0.07958029955625534, 0.16093020141124725, 0.24611230194568634, 0.33791524171829224,
+  0.44070982933044434, 0.5626170039176941, 0.7229568362236023, 1.0];
+
+function nearest(levels, v) {            // index of the closest level, ties to the lower index
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < levels.length; i++) {
+    const d = Math.abs(levels[i] - v);
+    if (d < bd) { bd = d; bi = i; }
+  }
+  return bi;
+}
+
+// One block -> {restored, scale, grid (all representable values), zp}
+function quantBlock(xs, method, bits) {
+  const n = xs.length;
+  let mx = 0, lo = Infinity, hi = -Infinity;
+  for (const x of xs) { mx = Math.max(mx, Math.abs(x)); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+  if (method === 'absmax') {
+    const qmax = Math.pow(2, bits - 1) - 1;
+    const s = mx / qmax;
+    const grid = [];
+    for (let k = -qmax; k <= qmax; k++) grid.push(k * s);
+    const restored = xs.map(x => s === 0 ? 0 : Math.max(-qmax, Math.min(qmax, Math.round(x / s))) * s);
+    return { restored, scale: s, grid, zp: null };
+  }
+  if (method === 'zeropoint') {
+    const qn = Math.pow(2, bits) - 1;
+    const s = (hi - lo) / qn;
+    const z = s === 0 ? 0 : Math.max(0, Math.min(qn, Math.round(-lo / s)));
+    const grid = [];
+    for (let q = 0; q <= qn; q++) grid.push((q - z) * s);
+    const restored = xs.map(x => s === 0 ? 0 : (Math.max(0, Math.min(qn, Math.round(x / s) + z)) - z) * s);
+    return { restored, scale: s, grid, zp: z };
+  }
+  // nf4: absmax scale, then the nearest of the 16 fixed levels
+  const grid = NF4.map(l => l * mx);
+  const restored = xs.map(x => mx === 0 ? 0 : NF4[nearest(NF4, x / mx)] * mx);
+  return { restored, scale: mx, grid, zp: null };
+}
+
+// Whole vector, block = number of weights sharing one scale
+function quantAll(xs, method, bits, block) {
+  const restored = [], blocks = [];
+  for (let i = 0; i < xs.length; i += block) {
+    const r = quantBlock(xs.slice(i, i + block), method, bits);
+    blocks.push({ start: i, end: Math.min(i + block, xs.length), ...r });
+    restored.push(...r.restored);
+  }
+  return { restored, blocks };
+}
+
+function meanAbsErr(xs, ys) { let s = 0; for (let i = 0; i < xs.length; i++) s += Math.abs(xs[i] - ys[i]); return s / xs.length; }
+function countZeroed(xs, ys) { let c = 0; for (let i = 0; i < xs.length; i++) if (xs[i] !== 0 && ys[i] === 0) c++; return c; }
+
+// Bits per weight: the numbers themselves + fp16 scale per block (+ zero-point of `bits` bits for zero-point mode).
+function bitsPerWeight(method, bits, block) {
+  const extra = method === 'zeropoint' ? 16 + bits : 16;
+  return bits + extra / block;
+}
+
+// Seeded bell: Box-Muller on mulberry32, clipped at 3 sigma, sigma 0.02
+function bell(n, seed) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const out = [];
+  while (out.length < n) {
+    const g = Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+    out.push(Math.max(-3, Math.min(3, g)) * 0.02);
+  }
+  return out;
+}
+
+// ordinary weights + one outlier of size mult * max|ordinary| inserted at index pos
+function buildVector(ordinary, mult, pos) {
+  let m = 0; for (const x of ordinary) m = Math.max(m, Math.abs(x));
+  const v = ordinary.slice();
+  v.splice(pos, 0, mult * m);
+  return v;
+}
+// ===== CORE END =====
+
+if (typeof document !== 'undefined') {
+const ORD = { bell: bell(63, 7), example: [0.1, -0.2, 0.15] };
+const st = { data: 'bell', method: 'absmax', bits: 4, block: 64, mv: 0, pos: 40, sel: 40 };
+const MULTS = [1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 300];   // x300 * 0.2 = the 60 of the lesson's example
+const multOf = v => MULTS[v];
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 4) => {
+  if (x === 0) return '0';
+  const a = Math.abs(x), p = a >= 10 ? 2 : a >= 1 ? 3 : d;
+  return (+x.toPrecision(p)).toString().replace('.', ',').replace('-', '−');
+};
+const BLOCKS = [64, 32, 16, 8, 4, 2];
+
+const PRESETS = [
+  { t: 'Пример из урока', s: { data: 'example', method: 'absmax', bits: 8, block: 4, mv: 14, pos: 3 } },
+  { t: 'Колокол без выброса', s: { data: 'bell', method: 'absmax', bits: 4, block: 64, mv: 0, pos: 40 } },
+  { t: 'Выброс ×50, один шаг', s: { data: 'bell', method: 'absmax', bits: 4, block: 64, mv: 9, pos: 40 } },
+  { t: 'Те же, блоки по 8', s: { data: 'bell', method: 'absmax', bits: 4, block: 8, mv: 9, pos: 40 } },
+  { t: 'NF4, блоки по 16', s: { data: 'bell', method: 'nf4', bits: 4, block: 16, mv: 0, pos: 40 } },
+];
+
+function nWeights() { return ORD[st.data].length + 1; }
+function blockSizes() { const n = nWeights(); return n === 4 ? [4, 2] : BLOCKS; }
+function vec() { return buildVector(ORD[st.data], multOf(st.mv), st.pos); }
+
+function compute() {
+  const x = vec();
+  const method = st.method, bits = method === 'nf4' ? 4 : st.bits;
+  const q = quantAll(x, method, bits, st.block);
+  const x1 = buildVector(ORD[st.data], 1, st.pos);
+  const q1 = quantAll(x1, method, bits, st.block);
+  return { x, q, bits, base: meanAbsErr(x1, q1.restored) };
+}
+
+function buildControls() {
+  $('presets').innerHTML = '';
+  PRESETS.forEach(p => { const b = document.createElement('button'); b.textContent = p.t; b.onclick = () => { Object.assign(st, p.s); st.sel = st.pos; render(); }; $('presets').appendChild(b); });
+  $('methods').innerHTML = '';
+  [['absmax', 'absmax (симметрично)'], ['zeropoint', 'zero-point'], ['nf4', 'NF4 (16 уровней)']].forEach(([k, t]) => {
+    const b = document.createElement('button'); b.textContent = t; b.dataset.k = k; b.onclick = () => { st.method = k; render(); }; $('methods').appendChild(b);
+  });
+  ['bits', 'mult', 'pos'].forEach(id => $(id).addEventListener('input', () => {
+    if (id === 'bits') st.bits = +$('bits').value;
+    if (id === 'mult') st.mv = +$('mult').value;
+    if (id === 'pos') { st.pos = +$('pos').value - 1; st.sel = st.pos; }
+    render();
+  }));
+  window.addEventListener('resize', draw);
+}
+
+function render() {
+  const sizes = blockSizes();
+  if (!sizes.includes(st.block)) st.block = sizes[0];
+  $('blocks').innerHTML = '';
+  sizes.forEach(s => {
+    const b = document.createElement('button');
+    b.textContent = s === sizes[0] ? 'всё (' + s + ')' : s;
+    b.className = s === st.block ? 'on' : ''; b.onclick = () => { st.block = s; render(); };
+    $('blocks').appendChild(b);
+  });
+  document.querySelectorAll('#methods button').forEach(b => b.className = b.dataset.k === st.method ? 'on' : '');
+  $('bits').value = st.method === 'nf4' ? 4 : st.bits;
+  $('bits').disabled = st.method === 'nf4';
+  $('bitsCtl').className = 'ctl' + (st.method === 'nf4' ? ' off' : '');
+  $('bitsO').textContent = (st.method === 'nf4' ? 4 : st.bits) + ' бит';
+  $('mult').value = st.mv; $('multO').textContent = '×' + multOf(st.mv);
+  $('pos').max = nWeights(); $('pos').value = st.pos + 1; $('posO').textContent = (st.pos + 1) + ' из ' + nWeights();
+  draw();
+}
+
+function blockOf(q, i) { return q.blocks.find(b => i >= b.start && i < b.end); }
+
+function draw() {
+  const { x, q, bits, base } = compute();
+  const n = x.length, R = q.restored;
+  const err = meanAbsErr(x, R), zeroed = countZeroed(x, R);
+  const bpw = bitsPerWeight(st.method, bits, st.block);
+  $('stErr').querySelector('.v').textContent = fmt(err);
+  $('stBase').querySelector('.v').textContent = fmt(base);
+  $('stZero').querySelector('.v').textContent = zeroed + ' из ' + n;
+  $('stZero').className = 'stat' + (zeroed > n / 4 ? ' bad' : '');
+  $('stBpw').querySelector('.v').textContent = fmt(bpw, 3);
+  $('bpwNote').textContent = '(' + bits + '·' + st.block + ' + 16' + (st.method === 'zeropoint' ? ' + ' + bits : '') + ')/' + st.block +
+    ' — шаг хранится в 16 битах' + (st.method === 'zeropoint' ? ' и нулевая точка в ' + bits + ' битах' : '') + ' на каждый блок из ' + st.block + ' чисел. Весов в игрушке всего ' + n +
+    ', поэтому «всё» стоит ' + fmt(16 / st.block, 3) + ' бита на шаги; в настоящей модели один шаг на миллионы весов стоит почти ноль.';
+  drawLine(x, q, bits);
+  drawBars(x, q);
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
+
+function drawLine(x, q, bits) {
+  const svg = $('line'), W = svg.clientWidth || 340, H = 86;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = '';
+  const b = blockOf(q, st.sel);
+  const xs = x.slice(b.start, b.end);
+  const lo = Math.min(...b.grid, ...xs), hi = Math.max(...b.grid, ...xs);
+  const pad = 14, sx = v => pad + (v - lo) / ((hi - lo) || 1) * (W - 2 * pad);
+  const gap = (sx(hi) - sx(lo)) / Math.max(1, b.grid.length - 1);
+  svg.appendChild(el('line', { x1: pad, x2: W - pad, y1: 52, y2: 52, stroke: '#9aa5b4' }));
+  b.grid.forEach(g => svg.appendChild(el('line', { x1: sx(g), x2: sx(g), y1: 36, y2: 68, stroke: '#e8710a', 'stroke-width': gap < 3 ? 1 : 1.5, opacity: gap < 3 ? .55 : 1 })));
+  svg.appendChild(el('line', { x1: sx(0), x2: sx(0), y1: 30, y2: 74, stroke: '#1d2430', 'stroke-width': 1 }));
+  svg.appendChild(el('text', { x: sx(0), y: 84, 'text-anchor': 'middle', 'font-size': 11, fill: '#5d6878' }, '0'));
+  xs.forEach((v, j) => {
+    const isSel = b.start + j === st.sel;
+    svg.appendChild(el('circle', { cx: sx(v), cy: 24, r: isSel ? 5 : 3.5, fill: isSel ? '#1d2430' : '#8995a8', opacity: isSel ? 1 : .6 }));
+  });
+  svg.appendChild(el('text', { x: pad, y: 12, 'font-size': 11, fill: '#5d6878' }, fmt(lo, 3)));
+  svg.appendChild(el('text', { x: W - pad, y: 12, 'font-size': 11, fill: '#5d6878', 'text-anchor': 'end' }, fmt(hi, 3)));
+  const bi = q.blocks.indexOf(b) + 1;
+  $('lineTitle').textContent = 'Линейка блока ' + bi + ' из ' + q.blocks.length + ' (веса ' + (b.start + 1) + '–' + b.end + ')';
+  const kind = st.method === 'nf4' ? 'уровней NF4 (масштабированных на блок)' : 'делений';
+  const step = st.method === 'nf4' ? 'масштаб (absmax блока) ' + fmt(b.scale, 3)
+    : 'шаг ' + fmt(b.scale, 3) + (b.zp != null ? ', нулевая точка ' + b.zp : '');
+  const half = st.method === 'nf4' ? '' : '; всё, что меньше половины шага (' + fmt(b.scale / 2, 3) + '), уходит в ноль или в ближайшее деление';
+  $('lineCap').textContent = b.grid.length + ' ' + kind + ', ' + step + half + '. Серые точки — веса блока, оранжевые чёрточки — места, куда они могут попасть.';
+}
+
+function drawBars(x, q) {
+  const svg = $('bars'), W = svg.clientWidth || 340, H = 210, n = x.length;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = '';
+  const ord = x.filter((_, i) => i !== st.pos);
+  const ymax = Math.max(...ord.map(Math.abs)) * 1.25;
+  const L = 6, top = 16, bot = H - 6, cy = (top + bot) / 2, half = (bot - top) / 2;
+  const sy = v => cy - Math.max(-ymax, Math.min(ymax, v)) / ymax * half;
+  const cw = (W - 2 * L) / n, cx = i => L + (i + .5) * cw;
+  q.blocks.forEach((b, k) => {
+    if (k % 2 === 0) svg.appendChild(el('rect', { x: L + b.start * cw, y: 0, width: (b.end - b.start) * cw, height: H, fill: '#e4e9f1' }));
+  });
+  const sb = blockOf(q, st.sel);
+  if (q.blocks.length > 1) svg.appendChild(el('rect', { x: L + sb.start * cw, y: 1, width: (sb.end - sb.start) * cw, height: H - 2, fill: 'none', stroke: '#e8710a', 'stroke-width': 1.5, rx: 3 }));
+  svg.appendChild(el('line', { x1: L, x2: W - L, y1: cy, y2: cy, stroke: '#9aa5b4' }));
+  const R = q.restored;
+  x.forEach((v, i) => {
+    const clipped = Math.abs(v) > ymax;
+    if (Math.abs(v - R[i]) > 0) svg.appendChild(el('line', { x1: cx(i), x2: cx(i), y1: sy(v), y2: sy(R[i]), stroke: '#c62828', 'stroke-width': Math.max(1.5, Math.min(3, cw * .4)) }));
+    const r = Math.max(1.8, Math.min(3.5, cw * .35));
+    svg.appendChild(el('circle', { cx: cx(i), cy: sy(v), r, fill: '#8995a8' }));
+    svg.appendChild(el('circle', { cx: cx(i), cy: sy(R[i]), r: r * .8, fill: '#e8710a' }));
+    if (v !== 0 && R[i] === 0) svg.appendChild(el('circle', { cx: cx(i), cy: cy, r: r + 2.5, fill: 'none', stroke: '#c62828', 'stroke-width': 1 }));
+    if (clipped) svg.appendChild(el('text', { x: Math.min(W - 4, Math.max(4, cx(i))), y: v > 0 ? 11 : H - 1, 'font-size': 11, 'text-anchor': cx(i) > W - 40 ? 'end' : 'middle', fill: '#1d2430', 'font-weight': 600 }, '▲ ' + fmt(v, 3) + (cw < 6 ? '' : '')));
+  });
+  // click target
+  const hit = el('rect', { x: 0, y: 0, width: W, height: H, fill: 'transparent', style: 'cursor:pointer' });
+  hit.addEventListener('click', ev => {
+    const r = svg.getBoundingClientRect(); const i = Math.floor((ev.clientX - r.left) / r.width * W / cw - L / cw);
+    st.sel = Math.max(0, Math.min(n - 1, i)); draw();
+  });
+  svg.appendChild(hit);
+  const i = st.sel;
+  $('pick').innerHTML = 'Вес ' + (i + 1) + (i === st.pos ? ' (выброс)' : '') + ': <b>' + fmt(x[i]) + ' → ' + fmt(R[i]) + '</b>, ошибка ' + fmt(Math.abs(x[i] - R[i])) +
+    (x[i] !== 0 && R[i] === 0 ? ' (обнулился)' : '') + '. Нажмите на любой вес, чтобы посмотреть линейку его блока. Высота — по обычным весам, выброс обрезан и подписан сверху.';
+}
+
+buildControls(); render();
+window.__st = st;
+}
+if (typeof module !== 'undefined') module.exports = { NF4, quantBlock, quantAll, meanAbsErr, countZeroed, bitsPerWeight, bell, buildVector };
+</script>
+</body>
+</html>
