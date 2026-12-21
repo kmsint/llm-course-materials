@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Что такое «низкий ранг» и сколько он стоит</title>
+<style>
+  :root { --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --blue: #2c6fbb; --dead: #c4cbd6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button:focus-visible, input:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 14px; }
+  .ctl label b { font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+  .imgs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+  .imgs figure { margin: 0; }
+  .imgs canvas { width: 100%; aspect-ratio: 1; display: block; image-rendering: pixelated; border: 1px solid var(--line); background: #fff; }
+  .imgs figcaption { font-size: 12px; color: var(--muted); text-align: center; margin-top: 3px; min-height: 2.9em; }
+  .metrics { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; font-variant-numeric: tabular-nums; min-height: 2.9em; }
+  svg { width: 100%; display: block; }
+  #sv { height: 96px; margin-top: 6px; }
+  .lbl { fill: var(--muted); font-size: 11px; }
+  .legend { font-size: 13px; color: var(--muted); }
+  .status { padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 4.4em; font-size: 14px; margin-top: 8px; }
+  .dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+  .dims label { display: block; font-size: 13px; color: var(--muted); }
+  .dims input { width: 100%; font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; margin-top: 2px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .res { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .res div { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .res small { display: block; color: var(--muted); font-size: 12px; }
+  .res b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .ratio { margin-top: 8px; font-size: 14px; min-height: 2.9em; }
+  .note { font-size: 13px; color: var(--muted); }
+  @media (max-width: 480px) { .dims { grid-template-columns: minmax(0, 1fr); } .res b { font-size: 17px; } }
+</style>
+</head>
+<body>
+<h1>Что такое «низкий ранг» и сколько он стоит</h1>
+<p class="sub">Сверху: насколько точно матрицу можно собрать из r «направлений». Снизу: во сколько чисел обходится добавка LoRA ранга r.</p>
+
+<div class="panel">
+  <h2>Матрица 48 × 48 и её лучшее приближение рангом r</h2>
+  <div class="modes" role="group" aria-label="Какая матрица">
+    <button type="button" data-kind="struct" aria-pressed="true">Структурная</button>
+    <button type="button" data-kind="smooth" aria-pressed="false">Гладкая картинка</button>
+    <button type="button" data-kind="noise" aria-pressed="false">Случайный шум</button>
+    <button type="button" id="reroll">Другая матрица</button>
+  </div>
+  <div class="ctl">
+    <label for="r">Ранг r <b id="rv"></b></label>
+    <input id="r" type="range" min="1" max="48" step="1" value="4">
+  </div>
+  <div class="imgs">
+    <figure><canvas id="c-orig" width="48" height="48" role="img" aria-label="Исходная матрица"></canvas><figcaption>исходная матрица</figcaption></figure>
+    <figure><canvas id="c-appr" width="48" height="48" role="img" aria-label="Приближение ранга r"></canvas><figcaption id="cap-appr">приближение ранга r</figcaption></figure>
+    <figure><canvas id="c-err" width="48" height="48" role="img" aria-label="Что осталось неучтённым"></canvas><figcaption>разница: чего не хватает</figcaption></figure>
+  </div>
+  <div class="metrics">
+    <span>«Энергия» сохранена: <b id="m-en"></b></span>
+    <span>Хранить приближение: <b id="m-store"></b> чисел вместо 2 304</span>
+  </div>
+  <svg id="sv" preserveAspectRatio="none" role="img" aria-label="Доля энергии на каждое направление"></svg>
+  <div class="legend">Столбики — доля «энергии» (сумма квадратов элементов), которую несёт каждое следующее направление. Оранжевые вошли в приближение.</div>
+  <div class="status" id="status"></div>
+</div>
+
+<div class="panel">
+  <h2>Сколько обучаемых чисел: вся матрица или LoRA</h2>
+  <div class="modes" role="group" aria-label="Примеры из курса">
+    <button type="button" data-p="4096,4096,8">4096 × 4096, r = 8</button>
+    <button type="button" data-p="576,576,8">SmolLM2 q_proj, r = 8</button>
+    <button type="button" data-p="576,192,8">SmolLM2 v_proj, r = 8</button>
+    <button type="button" data-p="96,288,4">мини-GPT qkv, r = 4</button>
+  </div>
+  <div class="dims">
+    <label>d<sub>in</sub> (вход)<input id="din" type="number" inputmode="numeric" min="1" max="100000" step="1" value="4096"></label>
+    <label>d<sub>out</sub> (выход)<input id="dout" type="number" inputmode="numeric" min="1" max="100000" step="1" value="4096"></label>
+    <label>ранг r<input id="rr" type="number" inputmode="numeric" min="1" max="100000" step="1" value="8"></label>
+  </div>
+  <div class="res">
+    <div><small>вся матрица: d<sub>in</sub> · d<sub>out</sub></small><b id="full"></b></div>
+    <div><small>LoRA: r · (d<sub>in</sub> + d<sub>out</sub>)</small><b id="lora"></b></div>
+  </div>
+  <div class="ratio" id="ratio"></div>
+</div>
+
+<p class="note">Игрушечная модель. Мы не обучаем LoRA, а берём готовую матрицу и считаем её лучшее приближение заданного ранга (разложение SVD, теорема Эккарта — Янга): так видно, что ранг r в принципе способен выразить. Настоящая добавка LoRA учится градиентом и не обязана совпадать с этим приближением. Что реальное изменение весов при дообучении «простое», авторы LoRA предположили и проверили на опыте; в этой демке структурную матрицу мы собрали сами, а шум — для контраста. Матрица 48 × 48 условная: у модели матрицы на порядки больше.</p>
+
+<script>
+// CORE-BEGIN (pure functions; checked by a node script that evals this block)
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function gaussFrom(rng) { const u = 1 - rng(), v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+// One-sided Jacobi SVD of a row-major m x n matrix, m >= n. Returns A = U diag(S) V^T,
+// S sorted descending; U is m x n, V is n x n (both row-major).
+function svd(A, m, n) {
+  const U = Float64Array.from(A), V = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) V[i * n + i] = 1;
+  for (let sweep = 0; sweep < 60; sweep++) {
+    let rotated = false;
+    for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+      let al = 0, be = 0, ga = 0;
+      for (let i = 0; i < m; i++) { const x = U[i * n + p], y = U[i * n + q]; al += x * x; be += y * y; ga += x * y; }
+      if (Math.abs(ga) <= 1e-15 * Math.sqrt(al * be) || ga === 0) continue;
+      rotated = true;
+      const zeta = (be - al) / (2 * ga);
+      const t = Math.sign(zeta || 1) / (Math.abs(zeta) + Math.sqrt(1 + zeta * zeta));
+      const c = 1 / Math.sqrt(1 + t * t), s = c * t;
+      for (let i = 0; i < m; i++) { const x = U[i * n + p], y = U[i * n + q]; U[i * n + p] = c * x - s * y; U[i * n + q] = s * x + c * y; }
+      for (let i = 0; i < n; i++) { const x = V[i * n + p], y = V[i * n + q]; V[i * n + p] = c * x - s * y; V[i * n + q] = s * x + c * y; }
+    }
+    if (!rotated) break;
+  }
+  const S = new Float64Array(n);
+  for (let j = 0; j < n; j++) {
+    let nn = 0; for (let i = 0; i < m; i++) nn += U[i * n + j] ** 2;
+    S[j] = Math.sqrt(nn);
+    if (S[j] > 0) for (let i = 0; i < m; i++) U[i * n + j] /= S[j];
+  }
+  const ord = Array.from({ length: n }, (_, j) => j).sort((a, b) => S[b] - S[a]);
+  const U2 = new Float64Array(m * n), V2 = new Float64Array(n * n), S2 = new Float64Array(n);
+  ord.forEach((j, k) => {
+    S2[k] = S[j];
+    for (let i = 0; i < m; i++) U2[i * n + k] = U[i * n + j];
+    for (let i = 0; i < n; i++) V2[i * n + k] = V[i * n + j];
+  });
+  return { U: U2, S: S2, V: V2 };
+}
+// Best rank-r approximation (Eckart-Young): the first r terms of the SVD.
+function lowRank(f, m, n, r) {
+  const out = new Float64Array(m * n);
+  for (let k = 0; k < r; k++) for (let i = 0; i < m; i++) {
+    const u = f.S[k] * f.U[i * n + k];
+    for (let j = 0; j < n; j++) out[i * n + j] += u * f.V[j * n + k];
+  }
+  return out;
+}
+// Share of the squared Frobenius norm kept by the first r singular values.
+function energyKept(S, r) {
+  let tot = 0, kept = 0;
+  for (let k = 0; k < S.length; k++) { tot += S[k] ** 2; if (k < r) kept += S[k] ** 2; }
+  return kept / tot;
+}
+function fullParams(dIn, dOut) { return dIn * dOut; }
+function loraParams(dIn, dOut, r) { return r * (dIn + dOut); }
+
+const N = 48;
+function makeMatrix(kind, seed) {
+  const rng = mulberry32(seed), g = () => gaussFrom(rng), M = new Float64Array(N * N);
+  if (kind === "struct") {
+    // four outer products with decaying weights, plus a little noise
+    [1, 0.75, 0.5, 0.3].forEach(w => {
+      const a = Array.from({ length: N }, g), b = Array.from({ length: N }, g);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) M[i * N + j] += w * a[i] * b[j];
+    });
+    for (let k = 0; k < N * N; k++) M[k] += 0.15 * g();
+  } else if (kind === "smooth") {
+    // a smooth "picture": a few soft blobs and a gentle wave
+    const blobs = Array.from({ length: 4 }, () => ({ x: rng() * N, y: rng() * N, s: 5 + rng() * 9, h: (rng() < 0.5 ? -1 : 1) * (0.8 + rng()) }));
+    const fx = 1 + rng() * 1.5, fy = 1 + rng() * 1.5, ph = rng() * 6.28;
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      let v = 0.4 * Math.sin(fx * i / N * 6.28 + ph) * Math.cos(fy * j / N * 6.28);
+      for (const b of blobs) v += b.h * Math.exp(-((i - b.x) ** 2 + (j - b.y) ** 2) / (2 * b.s * b.s));
+      M[i * N + j] = v;
+    }
+  } else {
+    for (let k = 0; k < N * N; k++) M[k] = g();
+  }
+  return M;
+}
+// CORE-END
+
+(() => {
+  const NOTE = {
+    struct: "Матрицу мы собрали из четырёх «направлений» и добавили немного шума. Три-четыре направления уже воспроизводят почти всё: остальные — это шум. Именно такую структуру предположили авторы LoRA у изменения весов.",
+    smooth: "У гладкой картинки соседние строки похожи друг на друга, поэтому несколько направлений уже передают её общий вид. Мелкие детали добираются медленно.",
+    noise: "У шума нет структуры: каждое направление несёт примерно одну и ту же долю. Ранг r даёт приближение лишь настолько хорошее, насколько r близко к 48. Низкий ранг работает не потому, что сжатие бесплатно, а потому что матрица структурная."
+  };
+  let kind = "struct", seed = 5, M, F;
+  const $ = id => document.getElementById(id);
+  const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+  const pct = x => (x * 100).toFixed(1).replace(".", ",") + "%";
+
+  function draw(id, data, vmax) {
+    const ctx = $(id).getContext("2d"), img = ctx.createImageData(N, N);
+    for (let k = 0; k < N * N; k++) {
+      const v = Math.max(-1, Math.min(1, data[k] / vmax)), a = Math.abs(v);
+      const [r, g, b] = v >= 0 ? [232, 113, 10] : [44, 111, 187];
+      img.data[4 * k] = 255 + (r - 255) * a; img.data[4 * k + 1] = 255 + (g - 255) * a;
+      img.data[4 * k + 2] = 255 + (b - 255) * a; img.data[4 * k + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function rebuild() { M = makeMatrix(kind, seed); F = svd(M, N, N); render(); }
+
+  function render() {
+    const r = +$("r").value;
+    $("rv").textContent = r;
+    const A = lowRank(F, N, N, r);
+    let vmax = 0; for (const v of M) vmax = Math.max(vmax, Math.abs(v));
+    const E = new Float64Array(N * N); for (let k = 0; k < N * N; k++) E[k] = M[k] - A[k];
+    draw("c-orig", M, vmax); draw("c-appr", A, vmax); draw("c-err", E, vmax);
+    $("cap-appr").textContent = "приближение ранга " + r;
+    const en = energyKept(F.S, r), store = loraParams(N, N, r);
+    $("m-en").textContent = pct(en);
+    $("m-store").textContent = fmt(store);
+    $("status").textContent = NOTE[kind] + (store >= fullParams(N, N) ? " При r ≥ 24 хранить два маленьких множителя уже не выгоднее, чем саму матрицу: r · 96 ≥ 2 304." : "");
+    const svEl = $("sv"), W = Math.max(280, svEl.clientWidth), H = 96, bw = W / N, tot = F.S.reduce((s, x) => s + x * x, 0);
+    const mx = Math.max(...Array.from(F.S, x => x * x / tot));
+    let s = "";
+    for (let k = 0; k < N; k++) {
+      const h = (F.S[k] ** 2 / tot) / mx * (H - 24);
+      s += `<rect x="${(k * bw + 1).toFixed(1)}" y="${(H - 16 - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" fill="${k < r ? "var(--accent)" : "var(--dead)"}"/>`;
+    }
+    s += `<text class="lbl" x="0" y="${H - 3}">направление 1</text><text class="lbl" x="${W}" y="${H - 3}" text-anchor="end">48</text>`;
+    svEl.setAttribute("viewBox", `0 0 ${W} ${H}`); svEl.innerHTML = s;
+  }
+
+  function counter() {
+    const din = Math.max(1, Math.floor(+$("din").value) || 1), dout = Math.max(1, Math.floor(+$("dout").value) || 1);
+    const r = Math.max(1, Math.floor(+$("rr").value) || 1);
+    const full = fullParams(din, dout), lora = loraParams(din, dout, r);
+    $("full").textContent = fmt(full); $("lora").textContent = fmt(lora);
+    const ratio = full / lora;
+    $("ratio").textContent = r > Math.min(din, dout)
+      ? "Ранг матрицы не бывает больше min(d_in, d_out) = " + Math.min(din, dout) + ", так что r выше этого числа ничего нового не выразит."
+      : lora >= full ? "LoRA такого ранга не экономит: чисел столько же или больше, чем в самой матрице."
+      : "LoRA в " + (Number.isInteger(ratio) ? fmt(ratio) : ratio.toFixed(1).replace(".", ",")) + " раз меньше (" + pct(lora / full) + " от всей матрицы). Число чисел растёт с рангом линейно: удвоили r — удвоили стоимость.";
+  }
+
+  document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => {
+    document.querySelectorAll("[data-kind]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    kind = b.dataset.kind; rebuild();
+  });
+  $("reroll").onclick = () => { seed += 1; rebuild(); };
+  $("r").oninput = render; window.addEventListener("resize", render);
+  ["din", "dout", "rr"].forEach(id => $(id).oninput = counter);
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
+    const [a, c, r] = b.dataset.p.split(",");
+    $("din").value = a; $("dout").value = c; $("rr").value = r; counter();
+  });
+
+  window.__lora = { kind: k => { kind = k; rebuild(); }, svdS: () => Array.from(F.S), counter };
+  rebuild(); counter();
+})();
+</script>
+</body>
+</html>
