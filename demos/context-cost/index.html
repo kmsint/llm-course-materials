@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сколько стоит контекст</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --calc: #e8710a; --read: #3a9a5b; --write: #e8a30a; --plain: #9aa6b5; --chat: #7fa8e0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; min-height: 4.4em; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.primary { background: var(--calc); border-color: var(--calc); color: #fff; }
+  button.on { border-color: var(--calc); background: #fff6ec; }
+  button:disabled { opacity: .5; cursor: default; }
+  label.chk { font-size: 14px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 16px; margin-bottom: 10px; }
+  @media (max-width: 700px) { .sliders { grid-template-columns: 1fr; } }
+  .sl { font-size: 14px; } .sl b { font-variant-numeric: tabular-nums; }
+  .sl input { width: 100%; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  svg { display: block; width: 100%; height: 220px; }
+  svg text { font: 11px system-ui, sans-serif; fill: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  @media (max-width: 700px) { .cards { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-height: 66px; }
+  .card .k { font-size: 12px; color: var(--muted); }
+  .card .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin: 6px 0 0; flex-wrap: wrap; min-height: 20px; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; background: var(--c); }
+  .legend span.tick::before { height: 3px; border-radius: 0; vertical-align: 3px; }
+  .status { margin: 10px 0; padding: 8px 12px; border-left: 4px solid var(--calc); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 5.8em; font-size: 14px; }
+  @media (max-width: 700px) { .status { min-height: 9.2em; } }
+  .note { font-size: 13px; color: var(--muted); min-height: 3em; }
+  .stack { height: 26px; border-radius: 6px; background: #eef1f5; overflow: hidden; display: flex; margin: 6px 0; }
+  .stack i { display: block; height: 100%; }
+  .clock { font-size: 14px; min-height: 2.9em; }
+  #steps { height: 290px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; }
+  .srow { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .srow:last-child { border-bottom: 0; }
+  .srow .nm { grid-column: 1 / 3; } .srow .nm b { font-variant-numeric: tabular-nums; }
+  .srow .opts { grid-column: 1 / 3; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .srow select { font: inherit; font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<p class="sub" id="sub"></p>
+
+<!-- chat -->
+<section id="m-chat" hidden>
+  <div class="sliders">
+    <div class="sl">Ваше сообщение: <b id="u-v"></b> ток.<input type="range" id="u" min="10" max="2000" step="10" value="100"></div>
+    <div class="sl">Ответ модели: <b id="r-v"></b> ток.<input type="range" id="r" min="10" max="1000" step="10" value="200"></div>
+    <div class="sl">Реплик в чате: <b id="n-v"></b><input type="range" id="n" min="1" max="40" step="1" value="10"></div>
+  </div>
+  <div class="controls" id="chats-ctl">
+    <span style="font-size:14px">Те же реплики:</span>
+    <button data-c="1" class="on">в одном чате</button>
+    <button data-c="2">в двух чатах</button>
+    <button data-c="4">в четырёх чатах</button>
+  </div>
+</section>
+
+<!-- cache -->
+<section id="m-cache" hidden>
+  <div class="controls">
+    <button class="primary" id="c-step">Шаг агента</button>
+    <button id="c-p1">Пауза 1 мин</button>
+    <button id="c-p6">Пауза 6 мин</button>
+    <button id="c-tools">Поменять описание инструмента</button>
+    <button id="c-reset">Сначала</button>
+  </div>
+  <div class="controls">
+    <label class="chk"><input type="checkbox" id="c-date"> Текущая дата и время в самом начале промпта</label>
+  </div>
+  <div class="sliders" style="grid-template-columns:1fr">
+    <div class="sl">Новый хвост на каждом шаге (вызов и результат инструмента): <b id="c-tail-v"></b> ток.<input type="range" id="c-tail" min="300" max="3000" step="100" value="1500"></div>
+  </div>
+  <div class="clock" id="c-clock"></div>
+  <div class="stack" id="c-stack"></div>
+</section>
+
+<!-- agent -->
+<section id="m-agent" hidden>
+  <div class="controls">
+    <label class="chk"><input type="checkbox" id="a-cache" checked> Кэш промпта</label>
+    <button id="a-add">+ шаг</button>
+    <button id="a-del">− шаг</button>
+    <button id="a-reset">Как в таблице курса</button>
+  </div>
+  <div id="steps"></div>
+</section>
+
+<div class="panel">
+  <h2 id="chart-h"></h2>
+  <svg id="chart"></svg>
+  <div class="legend" id="legend"></div>
+</div>
+<div class="cards">
+  <div class="card"><div class="k" id="k1"></div><div class="v" id="v1"></div></div>
+  <div class="card"><div class="k" id="k2"></div><div class="v" id="v2"></div></div>
+  <div class="card"><div class="k" id="k3"></div><div class="v" id="v3"></div></div>
+</div>
+<div class="status" id="status"></div>
+<div class="note" id="note"></div>
+
+<script src="core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = x => Math.round(x).toLocaleString('ru-RU');
+const fmt1 = x => (Math.round(x * 10) / 10).toLocaleString('ru-RU');
+const MODE = ['chat', 'cache', 'agent'].includes(new URLSearchParams(location.search).get('mode'))
+  ? new URLSearchParams(location.search).get('mode') : 'chat';
+const C = window.CTX;
+for (const m of ['chat', 'cache', 'agent']) $('m-' + m).hidden = m !== MODE;
+
+const TITLES = {
+  chat: ['Сколько модель прочитала за чат',
+    'Игрушечная модель чата: ваше сообщение и ответ модели — просто числа токенов. Упрощение: служебных инструкций нет, а модель на каждом токене ответа заново читает весь разговор целиком, как в демке выше.'],
+  cache: ['Кэш промпта: что платит агент',
+    'Игрушечный агент: системный промпт и описания инструментов (8000 токенов, как в уроке 17.2), дальше на каждом шаге в конец дописывается новый хвост. Цены как в тексте урока: запись в кэш 1,25, чтение 0,1, кэш живёт 5 минут и продлевается попаданием. Упрощение: сами шаги времени не занимают, время идёт только в паузах.'],
+  agent: ['Контекст агента: прочитано, оплачено, сжато',
+    'Задача «почини падающий тест» из урока 17.2: 9 шагов, размеры из таблицы курса. Меняйте шаги, ставьте обед, сжатие и субагента. Упрощения: пересказ при сжатии занимает 2000 токенов, ответ субагента — 300, у субагента отдельный контекст (системный промпт + то, что принёс шаг); выходные токены не считаются, цены на них курс не называет.'],
+};
+$('title').textContent = TITLES[MODE][0];
+$('sub').textContent = TITLES[MODE][1];
+
+// ---------- chart ----------
+// bars: [{segs:[{v,color}], tick, label, mark}] ; values in the same unit
+function drawChart(bars, opts = {}) {
+  const svg = $('chart');
+  const W = svg.clientWidth || 600, H = 220, L = 56, B = 22, T = 14, R = 6;
+  const raw = Math.max(1, ...bars.map(b => Math.max(b.segs.reduce((s, x) => s + x.v, 0), b.tick || 0)));
+  const mag = Math.pow(10, Math.floor(Math.log10(raw / 4)));
+  const step = [1, 2, 5, 10].map(m => m * mag).find(st => raw / st <= 4.6);
+  const max = Math.ceil(raw / step) * step * 1.03;
+  const axis = v => v >= 1e6 ? fmt1(v / 1e6) + ' млн' : v >= 1e3 ? fmt1(v / 1e3) + ' тыс.' : fmt(v);
+  const pw = (W - L - R) / Math.max(bars.length, opts.slots || 1);
+  const y = v => T + (H - T - B) * (1 - v / max);
+  let h = '';
+  for (let v = 0; v <= max; v += step) {
+    h += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e6eaf0"/><text x="${L - 4}" y="${y(v) + 4}" text-anchor="end">${axis(v)}</text>`;
+  }
+  const bw = Math.max(2, pw * 0.7);
+  const every = Math.ceil(bars.length / Math.max(1, Math.floor((W - L) / 28)));
+  bars.forEach((b, i) => {
+    const x = L + i * pw + (pw - bw) / 2; let acc = 0;
+    for (const s of b.segs) { if (s.v <= 0) continue; h += `<rect x="${x}" y="${y(acc + s.v)}" width="${bw}" height="${y(acc) - y(acc + s.v)}" fill="${s.color}"/>`; acc += s.v; }
+    if (b.tick != null) h += `<line x1="${x - 2}" x2="${x + bw + 2}" y1="${y(b.tick)}" y2="${y(b.tick)}" stroke="#1d2430" stroke-width="2"/>`;
+    if (i % every === 0) h += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${b.label}</text>`;
+    if (b.mark) h += `<text x="${x + bw / 2}" y="${Math.max(T - 2, y(Math.max(acc, b.tick || 0)) - 3)}" text-anchor="middle" fill="#8a4b00" style="fill:#8a4b00">${b.mark}</text>`;
+  });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = h;
+}
+function setCards(a, b, c) { [a, b, c].forEach((x, i) => { $('k' + (i + 1)).textContent = x[0]; $('v' + (i + 1)).innerHTML = x[1]; }); }
+function setLegend(items) { $('legend').innerHTML = items.map(([c, t, tick]) => `<span class="${tick ? 'tick' : ''}" style="--c:${c}">${t}</span>`).join(''); }
+
+// ---------- chat ----------
+let chats = 1;
+function renderChat() {
+  const u = +$('u').value, r = +$('r').value, n = +$('n').value;
+  $('u-v').textContent = fmt(u); $('r-v').textContent = fmt(r); $('n-v').textContent = n;
+  const sizes = C.splitSizes(n, chats);
+  const bars = []; let total = 0, k = 0;
+  sizes.forEach((m, ci) => {
+    const res = C.chatReads(u, r, m);
+    res.perTurn.forEach((v, i) => { k++; bars.push({ segs: [{ v, color: 'var(--chat)' }], tick: u + r, label: k, mark: i === 0 && ci > 0 ? 'новый чат' : '' }); });
+    total += res.total;
+  });
+  const written = n * (u + r);
+  drawChart(bars, { slots: n });
+  $('chart-h').textContent = 'Сколько токенов модель прочитала, отвечая на каждую реплику';
+  setLegend([['var(--chat)', 'прочитано при ответе на реплику'], ['#1d2430', 'добавилось в разговор за реплику (ваше сообщение + ответ)', 1]]);
+  setCards(['Написано в разговоре', fmt(written) + ' ток.'], ['Прочитано моделью', fmt(total) + ' ток.'],
+    ['Прочитано / написано', '× ' + fmt1(total / written)]);
+  const double = C.chatsReads(u, r, Math.min(80, n * 2), chats);
+  const closed = C.chatReadsClosed(u, r, n);
+  $('status').innerHTML = chats === 1
+    ? `Реплика № ${n} перечитывает всё, что было в предыдущих ${n - 1}. Если реплик станет вдвое больше (${n * 2}), прочитано будет ${fmt(double)} токенов, то есть в <b>${fmt1(double / total)}</b> раза больше, а не в 2.`
+    : `Те же ${n} реплик в ${chats} чатах (по ${sizes.join(' + ')}): прочитано ${fmt(total)} токенов вместо ${fmt(C.chatsReads(u, r, n, 1))} в одном чате. Новый чат начинает с пустого контекста.`;
+  $('note').textContent = `Считается так: на каждом токене ответа модель читает всё, что было до него. Для одного чата это r·u·n + r·(u+r)·n(n−1)/2 + n·r(r−1)/2 = ${fmt(closed)}, при u = ${fmt(u)}, r = ${fmt(r)}, n = ${n}. Главный член растёт как n², поэтому длинный чат дорожает быстрее, чем длиннеет.`;
+}
+if (MODE === 'chat') {
+  ['u', 'r', 'n'].forEach(id => $(id).oninput = renderChat);
+  $('chats-ctl').querySelectorAll('button').forEach(b => b.onclick = () => {
+    chats = +b.dataset.c; $('chats-ctl').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); renderChat();
+  });
+}
+
+// ---------- cost chart shared by cache and agent ----------
+function costBars(res, cache, steps) {
+  return res.rows.map((r, i) => {
+    const s = steps[i];
+    const marks = [];
+    if (r.i > 1 && s.pause) marks.push('пауза'); if (s.compact && r.i > 1) marks.push('сжатие'); if (s.sub) marks.push('субагент'); if (s.tools) marks.push('инстр.'); if (s.date) marks.push('дата');
+    const segs = cache
+      ? [{ v: r.read * C.PRICE.read, color: 'var(--read)' }, { v: r.written * C.PRICE.write, color: 'var(--write)' },
+         { v: r.extra + r.subCost, color: '#c9a0e0' }]
+      : [{ v: r.cost, color: 'var(--plain)' }];
+    return { segs, tick: r.prompt, label: r.i, mark: marks.length ? marks[0] : '' };
+  });
+}
+function costLegend(cache) {
+  setLegend(cache
+    ? [['var(--read)', 'прочитано из кэша (× 0,1)'], ['var(--write)', 'записано в кэш (× 1,25)'], ['#c9a0e0', 'сжатие и субагент'], ['#1d2430', 'цена без кэша (размер контекста)', 1]]
+    : [['var(--plain)', 'прочитано (× 1)'], ['#c9a0e0', 'сжатие и субагент'], ['#1d2430', 'размер контекста', 1]]);
+}
+
+// ---------- cache ----------
+let cSteps = [], pendPause = 0, pendTools = false;
+function cfgCache() { return { system: 8000, task: 60, cache: true, steps: cSteps }; }
+function renderCache() {
+  $('c-tail-v').textContent = fmt(+$('c-tail').value);
+  const res = C.simulate(cfgCache());
+  const last = res.rows[res.rows.length - 1];
+  drawChart(costBars(res, true, cSteps), { slots: 20 });
+  $('chart-h').textContent = 'Во сколько «полных» входных токенов обошёлся каждый шаг';
+  costLegend(true);
+  const n = cSteps.length;
+  setCards(['Шагов', n + ' из 20'], ['Заплачено с кэшем', n ? fmt(res.costCache) : '0'],
+    ['Без кэша', n ? fmt(res.costPlain) + (res.costCache > res.costPlain ? ' (дешевле!)' : '') : '0']);
+  // clock
+  const warmNow = res.cachedAlive;
+  let clock = n ? `Прошло ${res.now} мин. Кэш: ` + (warmNow ? `тёплый, живёт ещё ${res.warmUntil - res.now} мин, если не будет попаданий.` : 'остыл.') : 'Кэш пуст: первый запрос запишет весь промпт.';
+  const willCold = n && (res.now + pendPause - (res.warmUntil - C.TTL_MIN) > C.TTL_MIN);
+  const pend = [];
+  if (pendPause) pend.push(`пауза ${pendPause} мин` + (willCold ? ' (кэш к этому времени остынет)' : ' (кэш выдержит)'));
+  if (pendTools) pend.push('описание инструмента изменено');
+  clock += pend.length ? ' Перед следующим шагом: ' + pend.join(', ') + '.' : '';
+  $('c-clock').textContent = clock;
+  // stack of the last prompt
+  const maxP = 8060 + 20 * (+$('c-tail').value) + 3000;
+  if (last) {
+    $('c-stack').innerHTML = `<i style="width:${last.read / maxP * 100}%;background:var(--read)"></i><i style="width:${last.written / maxP * 100}%;background:var(--write)"></i>`;
+  } else $('c-stack').innerHTML = '';
+  $('c-step').disabled = n >= 20;
+  $('c-p1').classList.toggle('on', pendPause === 1); $('c-p6').classList.toggle('on', pendPause === 6);
+  $('c-tools').classList.toggle('on', pendTools);
+  // explanation of the last step
+  let msg;
+  if (!last) msg = 'Нажмите «Шаг агента». Первый запрос ничего не находит в кэше и записывает весь промпт по цене 1,25.';
+  else {
+    const s = cSteps[n - 1];
+    const parts = `из кэша прочитано ${fmt(last.read)} ток. (× 0,1), записано ${fmt(last.written)} ток. (× 1,25); шаг стоил ${fmt(last.cost)} вместо ${fmt(last.plain)} без кэша`;
+    let why;
+    if (last.i === 1) why = 'Первый запрос: кэш пуст, всё записывается.';
+    else if (!last.warm) why = `Перед шагом была пауза ${s.pause} мин, а кэш живёт ${C.TTL_MIN}: он остыл, весь промпт записан заново.`;
+    else if (s.date) why = 'Дата в начале промпта каждый раз другая: общего начала нет, пересчитано всё. Хуже, чем без кэша, потому что запись стоит дороже обычного чтения.';
+    else if (s.tools) why = 'Описание инструмента стоит в начале и изменилось: всё, что правее, тоже пересчитано.';
+    else if (last.read === 0) why = 'Начало промпта не совпало с кэшем: пересчитано всё.';
+    else why = 'Начало совпало с прошлым запросом, пересчитывается только новый хвост.';
+    msg = `<b>Шаг ${last.i}.</b> ${why} Итого ${parts}.`;
+  }
+  $('status').innerHTML = msg;
+  $('note').textContent = 'Упрощение: кэш помнит только последний запрос и сравнивает промпты по целым блокам (инструменты и правила, задача, каждый шаг истории, дата). У провайдеров устройство тоньше, но правило то же: совпадает начало, и только оно.';
+}
+function cacheStep() {
+  if (cSteps.length >= 20) return;
+  cSteps.push({ add: +$('c-tail').value, pause: pendPause, tools: pendTools, date: $('c-date').checked });
+  pendPause = 0; pendTools = false; renderCache();
+}
+if (MODE === 'cache') {
+  $('c-step').onclick = cacheStep;
+  $('c-p1').onclick = () => { pendPause = pendPause === 1 ? 0 : 1; renderCache(); };
+  $('c-p6').onclick = () => { pendPause = pendPause === 6 ? 0 : 6; renderCache(); };
+  $('c-tools').onclick = () => { pendTools = !pendTools; renderCache(); };
+  $('c-reset').onclick = () => { cSteps = []; pendPause = 0; pendTools = false; renderCache(); };
+  $('c-tail').oninput = renderCache; $('c-date').onchange = renderCache;
+}
+
+// ---------- agent ----------
+const SIZES = [[300, 'мелочь, 300'], [1500, 'лог тестов, 1 500'], [3000, 'файл, 3 000'], [10000, 'файл на 1000 строк, 10 000']];
+let aSteps = [];
+const LUNCH = 60;
+function resetAgent() { aSteps = C.TRACE.steps.map(s => ({ name: s.name, add: s.add, pause: 0, sub: false, compact: false })); }
+function cfgAgent() {
+  return { system: C.TRACE.system, task: C.TRACE.task, cache: $('a-cache').checked, summary: 2000, subSummary: 300, steps: aSteps };
+}
+function buildSteps() {
+  const box = $('steps'); box.innerHTML = '';
+  aSteps.forEach((s, i) => {
+    const row = document.createElement('div'); row.className = 'srow';
+    const opts = SIZES.map(([v, t]) => `<option value="${v}"${v === s.add ? ' selected' : ''}>${t}</option>`);
+    if (!SIZES.some(([v]) => v === s.add)) opts.unshift(`<option value="${s.add}" selected>как в таблице, ${fmt(s.add)}</option>`);
+    row.innerHTML = `<div class="nm"><b>${i + 1}.</b> ${s.name}</div>
+      <div class="opts"><label>добавит в контекст: <select data-i="${i}" data-k="add">${opts.join('')}</select></label>
+      <label class="chk"><input type="checkbox" data-i="${i}" data-k="pause" ${s.pause ? 'checked' : ''} ${i === 0 ? 'disabled' : ''}> обед ${LUNCH} мин до шага</label>
+      <label class="chk"><input type="checkbox" data-i="${i}" data-k="sub" ${s.sub ? 'checked' : ''}> шаг делает субагент</label>
+      <label class="chk"><input type="checkbox" data-i="${i}" data-k="compact" ${s.compact ? 'checked' : ''} ${i === 0 ? 'disabled' : ''}> сжать историю до шага</label></div>`;
+    box.appendChild(row);
+  });
+}
+function renderAgent() {
+  const cache = $('a-cache').checked;
+  const simSteps = aSteps.map(s => ({ add: s.add, pause: s.pause ? LUNCH : 0, sub: s.sub, compact: s.compact }));
+  const res = C.simulate({ ...cfgAgent(), steps: simSteps });
+  drawChart(costBars(res, cache, simSteps), { slots: Math.max(9, aSteps.length) });
+  $('chart-h').textContent = cache ? 'Во сколько «полных» входных токенов обошёлся каждый шаг' : 'Сколько токенов прочитала модель на каждом шаге';
+  costLegend(cache);
+  setCards(['Контекст в конце', fmt(res.finalContext) + ' ток.'],
+    ['Прочитано за все вызовы', fmt(res.readTotal) + ' ток.'],
+    cache ? ['Заплачено с кэшем (без кэша ' + fmt(res.costPlain) + ')', fmt(res.costCache)] : ['Заплачено', fmt(res.costPlain)]);
+  const k = res.readTotal / res.finalContext;
+  const worst = res.rows.reduce((m, r) => (r.cost > m.cost ? r : m), res.rows[0]);
+  $('status').innerHTML = `За ${aSteps.length} шагов модель прочитала в <b>${fmt1(k)}</b> раза больше, чем размер контекста в конце.` +
+    (cache ? ` Самый дорогой шаг — № ${worst.i}: ${fmt(worst.cost)} «полных» токенов при контексте ${fmt(worst.prompt)}.` : ' Включите кэш и сравните.');
+  $('note').textContent = 'Подсказка: поставьте обед перед шагом 5 и посмотрите на столбец; потом включите «шаг делает субагент» у шага 3 или «сжать историю» перед шагом 7 и сравните итоги.';
+  $('steps').querySelectorAll('input[type=checkbox]:not([disabled])').forEach(() => 0);
+}
+if (MODE === 'agent') {
+  resetAgent(); buildSteps();
+  $('steps').addEventListener('change', e => {
+    const t = e.target, i = +t.dataset.i, k = t.dataset.k; if (k == null) return;
+    aSteps[i][k] = k === 'add' ? +t.value : t.checked; renderAgent();
+  });
+  $('a-cache').onchange = renderAgent;
+  $('a-add').onclick = () => { if (aSteps.length < 60) { aSteps.push({ name: 'ещё один шаг', add: 1500, pause: 0, sub: false, compact: false }); buildSteps(); renderAgent(); $('steps').scrollTop = 1e6; } };
+  $('a-del').onclick = () => { if (aSteps.length > 2) { aSteps.pop(); buildSteps(); renderAgent(); } };
+  $('a-reset').onclick = () => { resetAgent(); $('a-cache').checked = true; buildSteps(); renderAgent(); };
+}
+
+function render() { ({ chat: renderChat, cache: renderCache, agent: renderAgent })[MODE](); }
+render();
+addEventListener('resize', render);
+</script>
+</body>
+</html>
