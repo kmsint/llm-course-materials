@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Вентили LSTM по символам</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --card:#f5f6f8; --line:#d9dce3; --good:#2e9e5b; --bad:#e4572e; --f:#2f6fde; --i:#2e9e5b; --o:#e4872e; --g:#7b4fd1; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  h3 { font-size:15px; margin:14px 0 4px; color:var(--muted); font-weight:600; }
+  h3:first-child { margin-top:0; }
+  button { font:inherit; font-size:14px; padding:7px 12px; border-radius:8px; border:0; background:#e6e8ee; color:var(--fg); cursor:pointer; }
+  button[aria-pressed="true"] { background:var(--accent); color:#fff; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .formula { font:15px ui-monospace,Menlo,Consolas,monospace; color:var(--fg); background:var(--card); border-radius:10px; padding:8px 12px; margin-top:10px; line-height:1.7; }
+  svg { width:100%; display:block; touch-action:manipulation; }
+  svg text { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .knob { display:grid; grid-template-columns:8.4em minmax(0,1fr) 3em; gap:8px; align-items:center; height:34px; font-size:14px; }
+  .knob input { width:100%; }
+  .knob span { font-variant-numeric:tabular-nums; text-align:right; }
+  .knob.f { accent-color:var(--f); } .knob.i { accent-color:var(--i); } .knob.o { accent-color:var(--o); } .knob.g { accent-color:var(--g); }
+  .readout { min-height:6.6em; padding:10px 12px; border-radius:10px; background:var(--card); margin-top:10px; font-size:15px; font-variant-numeric:tabular-nums; }
+  .readout p { margin:0 0 4px; }
+  label.chk { font-size:14px; color:var(--muted); display:flex; gap:6px; align-items:center; margin-top:2px; }
+  .note { font-size:13px; color:var(--muted); margin:8px 0 0; min-height:3.9em; }
+  @media (max-width:640px) { .readout { min-height:9.4em; } .note { min-height:6.6em; } }
+</style>
+</head>
+<body>
+<h3>Одна ячейка памяти читает текст слева направо. Нажмите на слово, чтобы настроить его вентили</h3>
+<div class="row" id="presets" role="group" aria-label="Готовые настройки">
+  <button type="button" data-p="rnn" aria-pressed="false">простая RNN</button>
+  <button type="button" data-p="lstm" aria-pressed="false">обученная LSTM</button>
+  <button type="button" data-p="open" aria-pressed="false">забыли закрыть вентиль забывания</button>
+</div>
+<div class="formula" aria-label="Формулы ячейки">c<sub>t</sub> = <b style="color:var(--f)">f<sub>t</sub></b> · c<sub>t−1</sub> + <b style="color:var(--i)">i<sub>t</sub></b> · <b style="color:var(--g)">g<sub>t</sub></b> &nbsp;&nbsp; h<sub>t</sub> = <b style="color:var(--o)">o<sub>t</sub></b> · tanh(c<sub>t</sub>)</div>
+
+<h3>Вентили и кандидат по словам</h3>
+<svg id="gates" role="img" aria-label="Вентили f, i, o и кандидат g по словам"></svg>
+
+<div id="knobs">
+  <div class="knob f"><b style="color:var(--f)">f забывание</b><input type="range" id="kf" min="0" max="1" step="0.01" aria-label="f: сколько оставить от старой записи"><span id="vf"></span></div>
+  <div class="knob i"><b style="color:var(--i)">i вход</b><input type="range" id="ki" min="0" max="1" step="0.01" aria-label="i: сколько записать нового"><span id="vi"></span></div>
+  <div class="knob g"><b style="color:var(--g)">g кандидат</b><input type="range" id="kg" min="-1" max="1" step="0.01" aria-label="g: что предлагается записать"><span id="vg"></span></div>
+  <div class="knob o"><b style="color:var(--o)">o выход</b><input type="range" id="ko" min="0" max="1" step="0.01" aria-label="o: сколько показать наружу"><span id="vo"></span></div>
+  <label class="chk"><input type="checkbox" id="all"> менять f сразу у всех слов</label>
+</div>
+
+<h3>Лента c (линия) и то, что ячейка показывает наружу, h (столбики)</h3>
+<svg id="tape" role="img" aria-label="Состояние ячейки c и выход h по словам"></svg>
+
+<h3>Сигнал ошибки от последнего слова назад: во сколько раз он ослаб по дороге</h3>
+<svg id="back" role="img" aria-label="Произведение f от последнего слова до каждого слова"></svg>
+
+<div class="readout" id="readout" aria-live="polite"></div>
+<p class="note">Игрушечная модель: вентили выставлены руками, а не обучены. В курсе сеть читает символы, здесь слова, чтобы всё поместилось на экране. Простая RNN показана упрощённо, как ячейка с постоянным множителем 0,9, как в демке про затухание. Вентили настоящей сети — сигмоиды и никогда не равны ровно 0 или 1.</p>
+
+<script>
+// <core>
+// One memory cell over T steps: c_t = f_t*c_{t-1} + i_t*g_t, h_t = o_t*tanh(c_t), c_{-1} = 0.
+function forward(f, i, g, o, bump) {
+  const T = f.length, c = [], h = [];
+  let prev = 0;
+  for (let t = 0; t < T; t++) {
+    let ct = f[t] * prev + i[t] * g[t];
+    if (bump && bump.t === t) ct += bump.eps;            // test hook: nudge c_t to measure d c_T / d c_t
+    c.push(ct); h.push(o[t] * Math.tanh(ct)); prev = ct;
+  }
+  return { c, h };
+}
+// d c_{T-1} / d c_k = product of f over the steps after k (the ribbon is the only road for the signal).
+function backSignal(f) {
+  const T = f.length, out = new Array(T);
+  let p = 1;
+  for (let k = T - 1; k >= 0; k--) { out[k] = p; p *= f[k]; }
+  return out;
+}
+// What the first word's record i_0*g_0 is worth at the end of the ribbon.
+function survivor(f, i, g, k) { return i[k] * g[k] * backSignal(f)[k]; }
+// </core>
+
+const WORDS = ["Татьяна","долго","стояла","у","окна","и","смотрела","на","дорогу","где","шёл","снег","а","потом","она","пош"];
+const T = WORDS.length;
+// Candidates: «Татьяна» proposes "героиня" (+1); the rest is varied everyday content, slightly positive on average
+// so that a ribbon that is never erased visibly overflows.
+const G0 = [1, 0.5, -0.3, 0.6, 0.4, -0.2, 0.7, 0.3, -0.1, 0.5, 0.6, 0.4, -0.2, 0.5, 0.3, 0.6];
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 2) => x.toFixed(d).replace(".", ",").replace("-", "−");
+const fmtSmall = x => { const a = Math.abs(x); return a !== 0 && a < 0.005 ? "<0,01" : fmt(x); };
+
+const PRESETS = {
+  rnn:  () => ({ f: Array(T).fill(0.9), i: Array(T).fill(1), g: G0.slice(), o: Array(T).fill(1) }),
+  lstm: () => ({
+    f: Array(T).fill(0.99),
+    i: WORDS.map((_, k) => k === 0 ? 1 : 0.05),
+    g: G0.slice(),
+    o: WORDS.map((_, k) => k >= T - 2 ? 1 : 0.05)
+  }),
+  open: () => ({ f: Array(T).fill(1), i: Array(T).fill(1), g: G0.slice(), o: Array(T).fill(1) })
+};
+let S = PRESETS.rnn(), sel = 0, preset = "rnn";
+
+const SVGNS = "http://www.w3.org/2000/svg";
+const L = 34, R = 4;
+function geom(svg) { const W = Math.max(280, svg.clientWidth); return { W, cw: (W - L - R) / T }; }
+const colX = (G, k) => L + k * G.cw;
+function el(parts) { return parts.join(""); }
+
+function rowColor(row, v) {
+  if (row === "g") return v >= 0 ? `rgba(123,79,209,${(0.08 + 0.8 * v).toFixed(3)})` : `rgba(228,87,46,${(0.08 + 0.8 * -v).toFixed(3)})`;
+  const base = { f: "47,111,222", i: "46,158,91", o: "228,135,46" }[row];
+  return `rgba(${base},${(0.07 + 0.85 * v).toFixed(3)})`;
+}
+function valText(v) { return Math.abs(v - Math.round(v)) < 0.005 ? String(Math.round(v)) : fmt(v, 1); }
+
+function drawGates() {
+  const svg = $("gates"), G = geom(svg), LH = 56, RH = 24;
+  const rows = ["f", "i", "g", "o"], H = LH + rows.length * RH + 4;
+  svg.setAttribute("viewBox", `0 0 ${G.W} ${H}`); svg.style.height = H + "px";
+  const p = [];
+  p.push(`<rect x="${colX(G, sel)}" y="0" width="${G.cw}" height="${H}" fill="#eef3fd"/>`);
+  WORDS.forEach((w, k) => {
+    const x = colX(G, k) + G.cw / 2 + 4;
+    p.push(`<text transform="translate(${x},${LH - 4}) rotate(-90)" font-size="11" fill="${k === sel ? "#1d1d1f" : "#6b6b70"}" font-weight="${k === sel ? 700 : 400}">${w}</text>`);
+  });
+  rows.forEach((r, ri) => {
+    const y = LH + ri * RH;
+    p.push(`<text x="${L - 6}" y="${y + 16}" text-anchor="end" font-size="13" font-weight="700" fill="var(--${r})">${r}</text>`);
+    for (let k = 0; k < T; k++) {
+      const v = S[r][k];
+      p.push(`<rect x="${colX(G, k) + 1}" y="${y + 1}" width="${G.cw - 2}" height="${RH - 2}" rx="3" fill="${rowColor(r, v)}"/>`);
+      p.push(`<text x="${colX(G, k) + G.cw / 2}" y="${y + 16}" text-anchor="middle" font-size="9.5" fill="#1d1d1f">${valText(v)}</text>`);
+    }
+  });
+  p.push(`<rect x="${colX(G, sel) + 0.5}" y="${LH - 1}" width="${G.cw - 1}" height="${rows.length * RH + 2}" rx="3" fill="none" stroke="#1d1d1f" stroke-width="2"/>`);
+  svg.innerHTML = el(p);
+}
+
+const Y0 = -2, Y1 = 8;
+function drawTape(res) {
+  const svg = $("tape"), G = geom(svg), H = 190, T0 = 8, B0 = 6;
+  svg.setAttribute("viewBox", `0 0 ${G.W} ${H}`); svg.style.height = H + "px";
+  const y = v => T0 + (Y1 - Math.max(Y0, Math.min(Y1, v))) / (Y1 - Y0) * (H - T0 - B0);
+  const p = [`<rect x="${colX(G, sel)}" y="0" width="${G.cw}" height="${H}" fill="#eef3fd"/>`];
+  for (let v = Y0; v <= Y1; v += 2) {
+    p.push(`<line x1="${L}" x2="${G.W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? "#98a2b3" : "#eef0f3"}"/>`);
+    p.push(`<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#6b6b70">${v}</text>`);
+  }
+  res.h.forEach((v, k) => {
+    p.push(`<rect x="${colX(G, k) + G.cw * 0.2}" width="${G.cw * 0.6}" y="${Math.min(y(0), y(v))}" height="${Math.max(1, Math.abs(y(v) - y(0)))}" fill="var(--o)" opacity=".75"/>`);
+  });
+  const pts = res.c.map((v, k) => `${colX(G, k) + G.cw / 2},${y(v)}`).join(" ");
+  p.push(`<polyline points="${pts}" fill="none" stroke="#1d1d1f" stroke-width="2"/>`);
+  res.c.forEach((v, k) => p.push(`<circle cx="${colX(G, k) + G.cw / 2}" cy="${y(v)}" r="3" fill="#1d1d1f"/>`));
+  svg.innerHTML = el(p);
+}
+
+function drawBack() {
+  const svg = $("back"), G = geom(svg), H = 130, T0 = 14, B0 = 6;
+  svg.setAttribute("viewBox", `0 0 ${G.W} ${H}`); svg.style.height = H + "px";
+  const y = v => T0 + (1 - v) * (H - T0 - B0);
+  const bs = backSignal(S.f);
+  const p = [`<rect x="${colX(G, sel)}" y="0" width="${G.cw}" height="${H}" fill="#eef3fd"/>`];
+  [0, 0.5, 1].forEach(v => {
+    p.push(`<line x1="${L}" x2="${G.W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eef0f3"/>`);
+    p.push(`<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#6b6b70">${v === 0.5 ? "0,5" : v}</text>`);
+  });
+  bs.forEach((v, k) => {
+    p.push(`<rect x="${colX(G, k) + G.cw * 0.12}" width="${G.cw * 0.76}" y="${y(v)}" height="${Math.max(1, y(0) - y(v))}" fill="var(--f)"/>`);
+  });
+  svg.innerHTML = el(p);
+}
+
+function render() {
+  const res = forward(S.f, S.i, S.g, S.o);
+  drawGates(); drawTape(res); drawBack();
+  $("kf").value = S.f[sel]; $("ki").value = S.i[sel]; $("kg").value = S.g[sel]; $("ko").value = S.o[sel];
+  $("vf").textContent = fmt(S.f[sel]); $("vi").textContent = fmt(S.i[sel]); $("vg").textContent = fmt(S.g[sel]); $("vo").textContent = fmt(S.o[sel]);
+  document.querySelectorAll("#presets button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.p === preset)));
+  const bs = backSignal(S.f), keep = survivor(S.f, S.i, S.g, 0);
+  const cT = res.c[T - 1], hT = res.h[T - 1];
+  $("readout").innerHTML =
+    `<p>Слово «<b>${WORDS[sel]}</b>»: сигнал ошибки от последнего слова доходит до него с множителем <b>${fmtSmall(bs[sel])}</b> (произведение f всех слов после него).</p>` +
+    `<p>Запись «Татьяна» (i·g = ${fmt(S.i[0] * S.g[0])}) к концу ленты стоит <b>${fmtSmall(keep)}</b>.</p>` +
+    `<p>На последнем слове лента c = <b>${fmt(cT)}</b>, наружу показано h = <b>${fmt(hT)}</b>.</p>` +
+    `<p style="color:var(--muted)">${verdict(bs[0], keep, cT)}</p>`;
+}
+function verdict(b0, keep, cT) {
+  if (preset === "lstm" && b0 > 0.7) return "Вентиль забывания держит запись, входной и выходной открываются только в нужных местах.";
+  if (b0 < 0.3) return "Сигнал ошибки почти не доходит до начала: сеть не узнает, что «Татьяна» была важна, и не научится её хранить.";
+  if (Math.abs(cT - keep) > 2) return "Лента не стирается и пишется всегда: запись «Татьяна» на ней есть, но утонула среди остальных, а tanh(c) почти всегда упирается в 1. Читать из такой ленты нечего.";
+  if (b0 > 0.7 && keep > 0.7) return "Запись «Татьяна» пережила всё описание.";
+  if (b0 > 0.7) return "Сигнал по ленте проходит, но записи «Татьяна» к концу ленты почти не осталось: ей что-то мешает дойти.";
+  return "Часть записи теряется по дороге: каждый вентиль забывания стирает свою долю.";
+}
+
+function setSel(k) { sel = Math.max(0, Math.min(T - 1, k)); render(); }
+["gates", "tape", "back"].forEach(id => {
+  $(id).addEventListener("click", e => {
+    const r = $(id).getBoundingClientRect(), G = geom($(id));
+    setSel(Math.floor(((e.clientX - r.left) * (G.W / r.width) - L) / G.cw));
+  });
+});
+const slide = (id, row) => $(id).addEventListener("input", e => {
+  const v = +e.target.value;
+  if (row === "f" && $("all").checked) S.f.fill(v); else S[row][sel] = v;
+  preset = ""; render();
+});
+slide("kf", "f"); slide("ki", "i"); slide("kg", "g"); slide("ko", "o");
+document.querySelectorAll("#presets button").forEach(b => b.onclick = () => { preset = b.dataset.p; S = PRESETS[preset](); render(); });
+window.addEventListener("resize", render);
+render();
+</script>
+</body>
+</html>
