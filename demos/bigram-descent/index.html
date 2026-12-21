@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Спуск сам находит частоты</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --accent:#2f6fde; --card:#f5f6f8; --line:#d9dce3; --good:#2e9e5b; --bad:#e4572e; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:#fff; }
+  h3 { font-size:15px; margin:14px 0 6px; color:var(--muted); font-weight:600; }
+  h3:first-child { margin-top:0; }
+  button { font:inherit; padding:7px 12px; border-radius:8px; border:0; background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#e6e8ee; color:var(--fg); }
+  button[aria-pressed="true"].secondary { background:var(--fg); color:#fff; }
+  button:focus-visible, input:focus-visible { outline:3px solid #9bbcf5; outline-offset:2px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; }
+  @media (max-width:640px) { .cols { grid-template-columns:minmax(0,1fr); } }
+  table { border-collapse:collapse; font:13px ui-monospace,Menlo,Consolas,monospace; width:100%; table-layout:fixed; }
+  th { color:var(--muted); font-weight:600; height:26px; }
+  td { height:34px; text-align:center; border:1px solid #fff; font-variant-numeric:tabular-nums; }
+  tr.sel td { outline:2px solid var(--fg); outline-offset:-1px; }
+  tr.sel th { color:var(--fg); }
+  tbody tr { cursor:pointer; }
+  .line { display:grid; grid-template-columns:1.6em 3.4em minmax(0,1fr) 3.6em; gap:6px; align-items:center; height:34px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .line b { font:16px ui-monospace,Menlo,Consolas,monospace; text-align:center; }
+  .line .z { text-align:right; color:var(--muted); }
+  .line .bar { position:relative; height:16px; background:var(--card); border-radius:4px; }
+  .line .bar i { position:absolute; left:0; top:0; bottom:0; background:var(--accent); border-radius:4px; opacity:.85; }
+  .line .bar u { position:absolute; top:-3px; bottom:-3px; width:3px; margin-left:-1px; background:var(--fg); text-decoration:none; border-radius:1px; }
+  .line .d { text-align:right; font-weight:600; }
+  .head { color:var(--muted); font-size:12px; height:18px; display:grid; grid-template-columns:1.6em 3.4em minmax(0,1fr) 3.6em; gap:6px; }
+  .head span { white-space:nowrap; } .head span:nth-child(2) { text-align:right; } .head span:last-child { text-align:right; }
+  .knob { display:grid; grid-template-columns:auto minmax(0,1fr) 3.4em; gap:10px; align-items:center; height:34px; font-size:14px; }
+  .knob input { width:100%; accent-color:var(--accent); }
+  .knob span { font-variant-numeric:tabular-nums; text-align:right; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; margin-top:12px; }
+  .stat { background:var(--card); border-radius:10px; padding:8px 12px; }
+  .stat b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+  .stat > span { color:var(--muted); font-size:13px; }
+  svg { width:100%; display:block; }
+  svg text { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .msg { min-height:4em; margin:8px 0 0; color:var(--muted); font-size:14px; }
+  .note { font-size:13px; color:var(--muted); margin:6px 0 0; min-height:3.9em; }
+  @media (max-width:640px) { .msg { min-height:6.4em; } .note { min-height:6.4em; } }
+</style>
+</head>
+<body>
+<h3>Модель: 49 логитов z. Вероятности строки получаются через softmax</h3>
+<div class="row" id="shown" role="group" aria-label="Что показывать в таблице">
+  <button type="button" class="secondary" data-m="model" aria-pressed="true">таблица модели</button>
+  <button type="button" class="secondary" data-m="freq" aria-pressed="false">частоты из текста</button>
+</div>
+
+<div class="cols">
+  <div>
+    <h3 id="tab-title">Вероятности следующей буквы (строка — текущая буква)</h3>
+    <table id="table" aria-label="Таблица вероятностей"></table>
+  </div>
+  <div>
+    <h3 id="row-title">Строка</h3>
+    <div class="head"><span></span><span>z</span><span>p; чёрная метка — частота из текста</span><span>Δz</span></div>
+    <div id="lines"></div>
+  </div>
+</div>
+
+<h3>Спуск</h3>
+<div class="knob"><b>шаг η</b><input type="range" id="eta" min="0.5" max="40" step="0.5" value="5" aria-label="Шаг обучения"><span id="eta-v"></span></div>
+<div class="row" style="margin:6px 0">
+  <button type="button" id="step">Один шаг</button>
+  <button type="button" id="run">Пуск</button>
+  <button type="button" id="reset" class="secondary">Сначала</button>
+  <button type="button" id="batch" class="secondary" aria-pressed="false">на каждом шаге: весь текст</button>
+</div>
+
+<div class="stats">
+  <div class="stat"><b id="steps">0</b><span>шагов</span></div>
+  <div class="stat"><b id="loss">—</b><span>потери (на всём тексте)</span></div>
+  <div class="stat"><b id="optv">—</b><span>потери при частотах из текста</span></div>
+</div>
+
+<h3>Потери по шагам</h3>
+<svg id="chart" role="img" aria-label="Кривая потерь по шагам"></svg>
+<p class="msg" id="msg" aria-live="polite"></p>
+<p class="note">Игрушечная модель: текст «мама мыла раму а рама мыла маму», 7 символов и 49 логитов, как в демке про ручки. Здесь только простой шаг w ← w − η · градиент, без Adam.</p>
+
+<script>
+// <core>
+const TEXT = "мама мыла раму а рама мыла маму";
+const ABC = ["м", "а", "ы", "л", "р", "у", " "];
+const N = ABC.length;
+const IDX = Object.fromEntries(ABC.map((c, i) => [c, i]));
+const PAIRS = [...TEXT].slice(1).map((c, i) => [IDX[TEXT[i]], IDX[c]]);
+const COUNTS = (() => { const C = Array.from({ length: N }, () => Array(N).fill(0)); PAIRS.forEach(([a, b]) => C[a][b]++); return C; })();
+const ROWSUM = COUNTS.map(r => r.reduce((x, y) => x + y, 0));
+
+function softmax(z) {
+  const m = Math.max(...z), e = z.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0);
+  return e.map(v => v / s);
+}
+const zeros = () => Array.from({ length: N }, () => Array(N).fill(0));
+// Mean cross-entropy over a list of (current, next) pairs.
+function loss(Z, pairs = PAIRS) {
+  let s = 0;
+  for (const [a, b] of pairs) s -= Math.log(softmax(Z[a])[b]);
+  return s / pairs.length;
+}
+// d loss / d Z[a][j] = mean over pairs of (p_j - [j == b]) for pairs whose current letter is a.
+function grad(Z, pairs = PAIRS) {
+  const G = zeros();
+  for (const [a, b] of pairs) {
+    const p = softmax(Z[a]);
+    for (let j = 0; j < N; j++) G[a][j] += (p[j] - (j === b ? 1 : 0)) / pairs.length;
+  }
+  return G;
+}
+function stepZ(Z, G, eta) { return Z.map((row, a) => row.map((v, j) => v - eta * G[a][j])); }
+// The best a bigram table can do on this text: probabilities = counts, loss = mean of -ln(count / row sum).
+function freqLoss() { return PAIRS.reduce((s, [a, b]) => s - Math.log(COUNTS[a][b] / ROWSUM[a]), 0) / PAIRS.length; }
+// </core>
+
+const $ = id => document.getElementById(id);
+const show = c => c === " " ? "␣" : c;
+const fmt = (x, d = 2) => !isFinite(x) ? "∞" : x.toFixed(d).replace(".", ",").replace("-", "−");
+const OPT = freqLoss(), START = Math.log(N), BATCH = 4, MAXSTEPS = 3000;
+
+let Z = zeros(), steps = 0, hist = [loss(zeros())], sel = 0, view = "model", mini = false, timer = null;
+const freqOf = (a, j) => ROWSUM[a] ? COUNTS[a][j] / ROWSUM[a] : 1 / N;
+const cellColor = p => `rgba(47,111,222,${(0.06 + 0.9 * p).toFixed(3)})`;
+
+function doStep() {
+  let pairs = PAIRS;
+  if (mini) pairs = Array.from({ length: BATCH }, () => PAIRS[Math.floor(Math.random() * PAIRS.length)]);
+  Z = stepZ(Z, grad(Z, pairs), +$("eta").value);
+  steps++; hist.push(loss(Z));
+}
+function runStop() { if (timer) { clearInterval(timer); timer = null; } $("run").textContent = "Пуск"; }
+function runStart() {
+  $("run").textContent = "Стоп";
+  timer = setInterval(() => { for (let k = 0; k < 3 && steps < MAXSTEPS; k++) doStep(); render(); if (steps >= MAXSTEPS) runStop(); }, 40);
+}
+
+function drawTable() {
+  let h = "<tr><th></th>" + ABC.map(c => `<th>${show(c)}</th>`).join("") + "</tr>";
+  for (let a = 0; a < N; a++) {
+    const p = view === "model" ? softmax(Z[a]) : ABC.map((_, j) => freqOf(a, j));
+    h += `<tr class="${a === sel ? "sel" : ""}" data-a="${a}"><th>${show(ABC[a])}</th>` +
+      p.map(x => `<td style="background:${cellColor(x)};color:${x > 0.55 ? "#fff" : "inherit"}">${fmt(x)}</td>`).join("") + "</tr>";
+  }
+  $("table").innerHTML = h;
+  $("table").querySelectorAll("tr[data-a]").forEach(tr => tr.onclick = () => { sel = +tr.dataset.a; render(); });
+  $("tab-title").textContent = view === "model" ? "Вероятности модели (строка — текущая буква)" : "Частоты из текста: к ним спуск должен прийти";
+}
+function drawRow() {
+  const a = sel, p = softmax(Z[a]), G = grad(Z)[a], eta = +$("eta").value;
+  $("row-title").textContent = `Строка «${show(ABC[a])}»: пар с этой буквой в тексте — ${ROWSUM[a]}`;
+  $("lines").innerHTML = ABC.map((c, j) => {
+    const d = -eta * G[j];
+    const col = Math.abs(d) < 5e-3 ? "var(--muted)" : d > 0 ? "var(--good)" : "var(--bad)";
+    const f = freqOf(a, j);
+    return `<div class="line"><b>${show(c)}</b><span class="z">${fmt(Z[a][j])}</span>` +
+      `<div class="bar"><i style="width:${(p[j] * 100).toFixed(1)}%"></i><u style="left:${(f * 100).toFixed(1)}%"></u></div>` +
+      `<span class="d" style="color:${col}">${Math.abs(d) < 5e-3 ? "0" : (d > 0 ? "+" : "−") + fmt(Math.abs(d), 2)}</span></div>`;
+  }).join("");
+}
+function drawChart() {
+  const svg = $("chart"), W = Math.max(280, svg.clientWidth), H = 190, L = 40, R = 8, T = 8, B = 22;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.style.height = H + "px";
+  const xmax = Math.max(100, steps), y0 = 0.5, y1 = 2.1;
+  const x = s => L + s / xmax * (W - L - R), y = v => T + (y1 - Math.max(y0, Math.min(y1, v))) / (y1 - y0) * (H - T - B);
+  const p = [];
+  [0.5, 1, 1.5, 2].forEach(v => {
+    p.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eef0f3"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#6b6b70">${fmt(v, 1)}</text>`);
+  });
+  p.push(`<line x1="${L}" x2="${W - R}" y1="${y(START)}" y2="${y(START)}" stroke="#98a2b3" stroke-dasharray="2 4"/><text x="${W - R}" y="${y(START) - 4}" text-anchor="end" font-size="11" fill="#6b6b70">все поровну: ln 7 ≈ ${fmt(START, 3)}</text>`);
+  p.push(`<line x1="${L}" x2="${W - R}" y1="${y(OPT)}" y2="${y(OPT)}" stroke="var(--good)" stroke-width="2" stroke-dasharray="6 4"/><text x="${W - R}" y="${y(OPT) + 15}" text-anchor="end" font-size="11" fill="#2b8a3e">частоты из текста: ${fmt(OPT, 3)}</text>`);
+  const stride = Math.max(1, Math.floor(hist.length / 400));
+  const pts = hist.map((v, s) => [s, v]).filter(([s]) => s % stride === 0 || s === hist.length - 1).map(([s, v]) => `${x(s).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  p.push(`<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2"/>`);
+  p.push(`<text x="${L}" y="${H - 5}" font-size="11" fill="#6b6b70">шаг 0</text><text x="${W - R}" y="${H - 5}" text-anchor="end" font-size="11" fill="#6b6b70">шаг ${xmax}</text>`);
+  svg.innerHTML = p.join("");
+}
+function render() {
+  $("eta-v").textContent = fmt(+$("eta").value, 1);
+  drawTable(); drawRow(); drawChart();
+  const L = hist[hist.length - 1];
+  $("steps").textContent = steps;
+  $("loss").textContent = fmt(L, 3);
+  $("optv").textContent = fmt(OPT, 3);
+  $("batch").textContent = mini ? `на каждом шаге: ${BATCH} случайные пары` : "на каждом шаге: весь текст";
+  $("batch").setAttribute("aria-pressed", String(mini));
+  document.querySelectorAll("#shown button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.m === view)));
+  $("msg").textContent = message(L);
+}
+function message(L) {
+  const eta = +$("eta").value;
+  if (steps === 0) return `Все логиты равны нулю, все вероятности 1/7, потери ln 7 ≈ ${fmt(START, 3)}. Справа в строке Δz — на сколько сдвинется каждый логит за шаг: зелёный вверх, красный вниз. Нажмите «Один шаг».`;
+  if (!mini && L > Math.min(...hist) + 0.02) return "Потери выросли после шага: шаг слишком большой, спуск перепрыгивает дно и раскачивается. Уменьшите η и нажмите «Сначала».";
+  if (L - OPT < 0.01) return `Потери ${fmt(L, 3)} почти не отличаются от ${fmt(OPT, 3)}. Откройте «частоты из текста» и сравните с таблицей модели: никто не вставлял в спуск формулу частот, он пришёл к ним сам. Ниже ${fmt(OPT, 3)} не опуститься.`;
+  if (mini) return "Пачка из нескольких случайных пар даёт градиент неточный, но в среднем верный: кривая дрожит, а идёт туда же.";
+  return `Идёт спуск: вероятности в таблице «проявляются» из равномерных к частотам. Чем ближе к ним, тем короче шаги: градиент равен p − частота, и у цели он нулевой.`;
+}
+
+$("step").onclick = () => { runStop(); if (steps < MAXSTEPS) doStep(); render(); };
+$("run").onclick = () => { if (timer) { runStop(); return; } if (steps >= MAXSTEPS) return; runStart(); };
+$("reset").onclick = () => { runStop(); Z = zeros(); steps = 0; hist = [loss(Z)]; render(); };
+$("batch").onclick = () => { mini = !mini; render(); };
+$("eta").oninput = render;
+document.querySelectorAll("#shown button").forEach(b => b.onclick = () => { view = b.dataset.m; render(); });
+window.addEventListener("resize", render);
+render();
+</script>
+</body>
+</html>
