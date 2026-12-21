@@ -15,7 +15,7 @@
   .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
   .two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { .two { grid-template-columns: 1fr; } }
   svg { width: 100%; height: auto; display: block; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; }
   button { font: inherit; font-size: 14px; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
@@ -26,12 +26,12 @@
   @media (max-width: 420px) { .ctl { grid-template-columns: 7.5em 1fr 4.2em; font-size: 13px; } }
   .presets { min-height: 34px; }
   .read { font-size: 14px; line-height: 1.5; min-height: 16em; }
-  @media (max-width: 760px) { .read { min-height: 19em; } }
+  @media (max-width: 600px) { .read { min-height: 19em; } }
   .read b { font-variant-numeric: tabular-nums; }
   .tag { display: inline-block; padding: 0 7px; border-radius: 6px; font-weight: 600; font-size: 13px; }
   .tag.good { background: #e3f4ea; color: #1d6b3d; } .tag.bad { background: #fde6e3; color: #a3281d; } .tag.neutral { background: #eaeef3; color: var(--muted); }
   .summary { font-size: 14px; line-height: 1.55; min-height: 6.2em; }
-  @media (max-width: 760px) { .summary { min-height: 11em; } }
+  @media (max-width: 600px) { .summary { min-height: 11em; } }
   .summary b { font-variant-numeric: tabular-nums; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; margin-top: 4px; }
   .legend .sw { font-style: normal; display: inline-block; width: 12px; height: 3px; margin-right: 5px; vertical-align: 3px; background: var(--c); }
