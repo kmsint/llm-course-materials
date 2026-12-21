@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Диффузия на плоскости: от шума к данным</title>
+<style>
+  :root { --bg: #ffffff; --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --accent: #e8710a; --blue: #4f7fc4; --trail: #aab3c2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 14px; }
+  .ctl label b { font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+  .stage { max-width: 460px; margin: 0 auto 10px; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .metrics { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; font-variant-numeric: tabular-nums; min-height: 2.9em; }
+  .status { padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 6.6em; font-size: 14px; margin-top: 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .note { font-size: 13px; color: var(--muted); }
+  .hide { display: none; }
+  @media (max-width: 480px) { .status { min-height: 11em; } }
+</style>
+</head>
+<body>
+<h1>Диффузия на плоскости: от шума к данным</h1>
+<p class="sub">«Картинка» здесь — точка на плоскости, а «данные» — облако точек. Шум портит облако, а шумоподавитель по шагам собирает его обратно из чистого шума.</p>
+
+<div class="modes" role="group" aria-label="Какие данные">
+  <button type="button" data-set="three" aria-pressed="true">Три кластера</button>
+  <button type="button" data-set="ring" aria-pressed="false">Кольцо из восьми</button>
+</div>
+<div class="modes" role="tablist" aria-label="Вкладки">
+  <button type="button" role="tab" data-tab="ruin" aria-pressed="true">Портим</button>
+  <button type="button" role="tab" data-tab="fix" aria-pressed="false">Восстанавливаем</button>
+</div>
+
+<div class="panel">
+  <div class="stage"><canvas id="cv" width="460" height="460" role="img" aria-label="Облако точек"></canvas></div>
+
+  <div id="tab-ruin">
+    <div class="ctl">
+      <label for="t">Сколько шума подмешали, t <b id="tv"></b></label>
+      <input id="t" type="range" min="0" max="100" step="1" value="0">
+    </div>
+    <div class="metrics">
+      <span>Доля сигнала √ᾱ: <b id="m-a"></b></span>
+      <span>Доля шума √(1−ᾱ): <b id="m-b"></b></span>
+    </div>
+  </div>
+
+  <div id="tab-fix" class="hide">
+    <div class="modes" role="group" aria-label="Число шагов" id="steps">
+      <button type="button" data-n="1" aria-pressed="false">1 шаг</button>
+      <button type="button" data-n="2" aria-pressed="false">2</button>
+      <button type="button" data-n="5" aria-pressed="false">5</button>
+      <button type="button" data-n="20" aria-pressed="true">20</button>
+      <button type="button" data-n="100" aria-pressed="false">100</button>
+    </div>
+    <div class="ctl">
+      <label for="k">Пройдено шагов <b id="kv"></b></label>
+      <input id="k" type="range" min="0" max="20" step="1" value="0">
+    </div>
+    <div class="row">
+      <button type="button" class="primary" id="play">▶ Показать по шагам</button>
+      <button type="button" id="again">Другой шум</button>
+    </div>
+    <div class="metrics">
+      <span>Точка рядом с кластером: <b id="m-hit"></b></span>
+      <span id="m-sh"></span>
+    </div>
+  </div>
+  <div class="status" id="status"></div>
+</div>
+
+<p class="note">Игрушечная модель. Данные — смесь гауссовых кластеров, поэтому «идеальный шумоподавитель» (среднее чистой точки при заданной зашумлённой) выписывается формулой, нейросеть не нужна. У настоящих моделей его приближает обученная сеть, а данные — картинки с тысячами координат. Сэмплер — упрощённый детерминированный в духе DDIM: на каждом шаге предсказываем чистую точку и переходим к чуть меньшему шуму по расписанию ᾱ(t) = cos²(πt/2). Настоящие модели предсказывают шум, а не чистую точку, но это та же информация, пересчитанная формулой. Серые следы — пути первых 50 точек. Пунктирные круги — где лежат данные: ими отмечены кластеры, по ним считается «рядом с кластером» (в пределах трёх σ).</p>
+
+<script>
+// CORE-BEGIN (pure functions; checked by a node script that evals this block)
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function gaussFrom(rng) { const u = 1 - rng(), v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+const DATASETS = {
+  three: { name: "три кластера", s: 0.14,
+    mu: [[-1.1, -0.5], [1.0, -0.7], [0.1, 1.15]], w: [0.5, 0.3, 0.2] },
+  ring: { name: "кольцо из восьми", s: 0.12,
+    mu: Array.from({ length: 8 }, (_, k) => [1.25 * Math.cos(Math.PI / 4 * k), 1.25 * Math.sin(Math.PI / 4 * k)]),
+    w: new Array(8).fill(1 / 8) }
+};
+
+// Noise schedule: x_t = sqrt(abar) * x0 + sqrt(1 - abar) * eps, t in [0, 1]. abar(0) = 1 (clean), abar(1) = 0 (pure noise).
+function abar(t) { const c = Math.cos(t * Math.PI / 2); return c * c; }
+function coefs(t) { const ab = abar(t); return { a: Math.sqrt(ab), b: Math.sqrt(1 - ab) }; }
+
+function sampleData(D, rng) {
+  let u = rng(), k = 0;
+  while (k < D.w.length - 1 && u > D.w[k]) { u -= D.w[k]; k++; }
+  return { k, x: [D.mu[k][0] + D.s * gaussFrom(rng), D.mu[k][1] + D.s * gaussFrom(rng)] };
+}
+function forward(x0, eps, t) { const { a, b } = coefs(t); return [a * x0[0] + b * eps[0], a * x0[1] + b * eps[1]]; }
+
+// Exact denoiser E[x0 | x_t = x] for a Gaussian mixture. Component k of x_t is N(a mu_k, v_k I), v_k = a^2 s^2 + b^2;
+// inside a component the posterior mean is mu_k + a s^2 / v_k * (x - a mu_k).
+function denoise(D, x, t) {
+  const { a, b } = coefs(t), s2 = D.s * D.s, v = a * a * s2 + b * b;
+  const lg = D.mu.map((m, k) => Math.log(D.w[k]) - ((x[0] - a * m[0]) ** 2 + (x[1] - a * m[1]) ** 2) / (2 * v));
+  const mx = Math.max(...lg), e = lg.map(l => Math.exp(l - mx)), z = e.reduce((p, q) => p + q, 0);
+  const g = a * s2 / v;
+  let r0 = 0, r1 = 0;
+  D.mu.forEach((m, k) => { const p = e[k] / z; r0 += p * (m[0] + g * (x[0] - a * m[0])); r1 += p * (m[1] + g * (x[1] - a * m[1])); });
+  return [r0, r1];
+}
+// log marginal density of x_t (up to a constant), used only by the checks
+function logDensity(D, x, t) {
+  const { a, b } = coefs(t), v = a * a * D.s * D.s + b * b;
+  let p = 0;
+  D.mu.forEach((m, k) => { p += D.w[k] / v * Math.exp(-((x[0] - a * m[0]) ** 2 + (x[1] - a * m[1]) ** 2) / (2 * v)); });
+  return Math.log(p);
+}
+// Deterministic DDIM-style sampler: n equal steps in t from 1 to 0. Returns the positions after every step (n + 1 states).
+function ddim(D, x1, n) {
+  const states = [x1.map(p => p.slice())];
+  let cur = x1.map(p => p.slice());
+  for (let i = 0; i < n; i++) {
+    const t = 1 - i / n, s = 1 - (i + 1) / n, ct = coefs(t), cs = coefs(s);
+    cur = cur.map(x => {
+      const x0 = denoise(D, x, t);
+      const eps = [(x[0] - ct.a * x0[0]) / ct.b, (x[1] - ct.a * x0[1]) / ct.b];
+      return [cs.a * x0[0] + cs.b * eps[0], cs.a * x0[1] + cs.b * eps[1]];
+    });
+    states.push(cur);
+  }
+  return states;
+}
+// Nearest cluster, or -1 if the point is farther than 3 sigma from every one.
+function assign(D, x) {
+  let best = -1, bd = Infinity;
+  D.mu.forEach((m, k) => { const d = Math.hypot(x[0] - m[0], x[1] - m[1]); if (d < bd) { bd = d; best = k; } });
+  return bd <= 3 * D.s ? best : -1;
+}
+// CORE-END
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const NP = 400, VIEW = 2.4, TRAILS = 50;
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  let setName = "three", D = DATASETS.three, tab = "ruin", nSteps = 20, seedN = 1, timer = null;
+  let data, eps, noise, states;
+  const pc = x => x.replace(".", ",");
+
+  function makeData() {
+    const rng = mulberry32(100);
+    data = Array.from({ length: NP }, () => sampleData(D, rng).x);
+    eps = Array.from({ length: NP }, () => [gaussFrom(rng), gaussFrom(rng)]);
+  }
+  function makeNoise() {
+    const rng = mulberry32(1000 + seedN);
+    noise = Array.from({ length: NP }, () => [gaussFrom(rng), gaussFrom(rng)]);
+    states = ddim(D, noise, nSteps);
+  }
+
+  function sizeCanvas() {
+    const w = cv.clientWidth, dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr);
+  }
+  const X = p => (p + VIEW) / (2 * VIEW) * cv.width, Y = p => (VIEW - p) / (2 * VIEW) * cv.height;
+
+  function draw(pts, rings, trailUpTo) {
+    const dpr = cv.width / cv.clientWidth;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.strokeStyle = "#eef1f5"; ctx.lineWidth = dpr;
+    ctx.beginPath(); ctx.moveTo(X(0), 0); ctx.lineTo(X(0), cv.height); ctx.moveTo(0, Y(0)); ctx.lineTo(cv.width, Y(0)); ctx.stroke();
+    if (rings) {
+      ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.strokeStyle = "#8a94a3";
+      D.mu.forEach(m => { ctx.beginPath(); ctx.arc(X(m[0]), Y(m[1]), 3 * D.s / (2 * VIEW) * cv.width, 0, 7); ctx.stroke(); });
+      ctx.setLineDash([]);
+    }
+    if (trailUpTo > 0) {
+      ctx.strokeStyle = "rgba(120,132,150,.35)"; ctx.lineWidth = dpr;
+      for (let i = 0; i < TRAILS; i++) {
+        ctx.beginPath(); ctx.moveTo(X(states[0][i][0]), Y(states[0][i][1]));
+        for (let k = 1; k <= trailUpTo; k++) ctx.lineTo(X(states[k][i][0]), Y(states[k][i][1]));
+        ctx.stroke();
+      }
+    }
+    pts.forEach(p => {
+      const hit = rings && assign(D, p) >= 0;
+      ctx.fillStyle = hit ? "#e8710a" : "#4f7fc4"; ctx.globalAlpha = .8;
+      ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 2.6 * dpr, 0, 7); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  const STATUS = {
+    1: "Один шаг: шумоподавитель отвечает «где в среднем была чистая точка», а из чистого шума по виду ничего не определить: ответ один для всех, среднее по всем данным. Поэтому все точки прыгают в одно место и сливаются в одну. Облако из кластеров этим способом не нарисовать.",
+    2: "Два шага: точки уже разъехались, но многие ещё между кластерами. Если кластеры неравные, самому тяжёлому достаётся больше точек, чем положено: посмотрите на доли.",
+    5: "Пять шагов: большинство точек уже у кластеров, но часть застряла между ними, а доли ещё чуть отличаются от данных.",
+    20: "Двадцать шагов: почти все точки добрались до кластеров, доли близки к данным.",
+    100: "Сто шагов: каждый шаг лишь чуть сдвигает точку к тому, что шумоподавитель считает вероятным. Точки расходятся по кластерам в тех же долях, что у данных, и каждая получилась новой, а не копией какой-то исходной."
+  };
+
+  function stats(pts) {
+    const cnt = new Array(D.mu.length).fill(0); let hit = 0;
+    pts.forEach(p => { const k = assign(D, p); if (k >= 0) { cnt[k]++; hit++; } });
+    return { hit: hit / pts.length, hitN: hit, cnt };
+  }
+
+  function render() {
+    $("tab-ruin").classList.toggle("hide", tab !== "ruin");
+    $("tab-fix").classList.toggle("hide", tab !== "fix");
+    if (tab === "ruin") {
+      const t = +$("t").value / 100, c = coefs(t);
+      $("tv").textContent = pc(t.toFixed(2));
+      $("m-a").textContent = pc(c.a.toFixed(2)); $("m-b").textContent = pc(c.b.toFixed(2));
+      draw(data.map((x0, i) => forward(x0, eps[i], t)), false, 0);
+      $("status").textContent = t === 0 ? "t = 0: чистые данные. Передвиньте ползунок вправо: к каждой точке добавляется шум, а сама точка чуть сжимается к нулю, чтобы разброс не раздувался."
+        : t < 0.5 ? "Кластеры ещё различимы, но размыты."
+        : t < 1 ? "Облако почти слилось: различить, из какого кластера пришла точка, уже трудно."
+        : "t = 1: остался чистый шум — круглое облако, из которого нельзя понять, какие тут были данные. Именно отсюда начинается генерация.";
+    } else {
+      const k = +$("k").value;
+      $("kv").textContent = k + " из " + nSteps;
+      const pts = states[k], st = stats(pts);
+      draw(pts, true, k);
+      $("m-hit").textContent = Math.round(st.hit * 100) + "%";
+      $("m-sh").textContent = "Доли точек по кластерам: " + (st.hitN ? st.cnt.map(c => Math.round(c / st.hitN * 100) + "%").join(" / ") : "ни одной точки у кластеров") + (setName === "three" ? " (в данных " + D.w.map(w => Math.round(w * 100) + "%").join(" / ") + ")" : " (в данных поровну)");
+      $("status").textContent = STATUS[nSteps];
+    }
+  }
+
+  function stop() { clearInterval(timer); timer = null; $("play").textContent = "▶ Показать по шагам"; }
+  function play() {
+    stop();
+    if (+$("k").value >= nSteps) $("k").value = 0;
+    $("play").textContent = "❚❚ Пауза";
+    timer = setInterval(() => {
+      $("k").value = +$("k").value + 1; render();
+      if (+$("k").value >= nSteps) stop();
+    }, Math.max(40, Math.min(500, 3000 / nSteps)));
+  }
+  function setSteps(n, keepAtEnd) {
+    nSteps = n; stop(); states = ddim(D, noise, n);
+    $("k").max = n; $("k").value = keepAtEnd ? n : 0; render();
+  }
+
+  document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => {
+    document.querySelectorAll("[data-set]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    setName = b.dataset.set; D = DATASETS[setName]; stop(); makeData(); makeNoise(); $("k").value = 0; $("k").max = nSteps; render();
+  });
+  document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
+    document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    tab = b.dataset.tab; stop(); render();
+  });
+  document.querySelectorAll("#steps [data-n]").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#steps [data-n]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    setSteps(+b.dataset.n, true);
+  });
+  $("t").oninput = render; $("k").oninput = () => { stop(); render(); };
+  $("play").onclick = () => (timer ? stop() : play());
+  $("again").onclick = () => { seedN++; stop(); makeNoise(); $("k").value = 0; render(); };
+  window.addEventListener("resize", () => { sizeCanvas(); render(); });
+
+  window.__diff = { stats: () => stats(states[states.length - 1]), steps: n => setSteps(n, true), state: () => ({ tab, nSteps, k: +$("k").value }) };
+  sizeCanvas(); makeData(); makeNoise(); setSteps(20, false);
+})();
+</script>
+</body>
+</html>
