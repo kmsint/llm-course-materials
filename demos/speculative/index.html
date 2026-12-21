@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Спекулятивное декодирование: принятие и ускорение</title>
+<style>
+  :root { --ink: #1d2430; --muted: #5d6878; --line: #d9dee6; --panel: #f5f7fa;
+    --calc: #e8710a; --blue: #3b6fc4; --green: #2e8b57; --red: #c0392b; --grey: #9aa5b4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; color: var(--ink); background: #fff;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--ink); }
+  button.primary { background: var(--calc); border-color: var(--calc); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #9bbcf5; outline-offset: 2px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  .tokrow { display: grid; grid-template-columns: 3.6em 1fr 1fr; gap: 8px; align-items: start; margin-bottom: 4px; font-size: 13px; }
+  .tokrow.head { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+  .tokrow label { display: block; }
+  .tokrow input { width: 100%; margin: 0; }
+  .tokrow b { font-weight: 600; }
+  .qc { accent-color: var(--blue); } .pc { accent-color: var(--calc); }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; align-items: center; }
+  .legend { display: flex; gap: 6px 14px; font-size: 12.5px; color: var(--muted); margin: 6px 0 0; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; background: var(--c); }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font: 11px system-ui, sans-serif; fill: var(--muted); }
+  .status { margin-top: 8px; padding: 8px 12px; border-left: 4px solid var(--calc); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 6.2em; font-size: 14px; }
+  @media (max-width: 700px) { .status { min-height: 9.4em; } }
+  .knob { display: grid; grid-template-columns: 9.5em 1fr 3.4em; gap: 8px; align-items: center; font-size: 13.5px; margin-bottom: 4px; }
+  .knob input { width: 100%; margin: 0; accent-color: var(--calc); }
+  .knob output { font-variant-numeric: tabular-nums; text-align: right; }
+  .draft { display: flex; gap: 4px; flex-wrap: wrap; min-height: 74px; margin: 6px 0; align-content: flex-start; }
+  .sq { width: 30px; height: 30px; border-radius: 6px; background: #e3e8ee; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 14px; }
+  .sq.ok { background: var(--green); } .sq.bad { background: var(--red); } .sq.extra { background: var(--blue); }
+  .note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<h1>Спекулятивное декодирование: принятие и ускорение</h1>
+<p class="sub">Игрушечная модель: числа вы задаёте сами, настоящих сетей здесь нет. Слева проверяем, что правило даёт ровно те вероятности, что у большой модели. Справа смотрим, сколько это экономит.</p>
+
+<div class="panel">
+  <h2>А. Правило приёма выдаёт распределение большой модели?</h2>
+  <p class="sub" style="margin-bottom:6px">Веса ниже сами пересчитываются в вероятности (сумма 1). <span style="color:var(--blue)">q</span> — маленькая модель, <span style="color:var(--calc)">p</span> — большая.</p>
+  <div class="tokrow head"><span></span><span>q маленькой</span><span>p большой</span></div>
+  <div id="tokrows"></div>
+  <div class="controls">
+    <button class="primary" id="run">Сгенерировать 10 000 токенов</button>
+    <button id="pre">Пример из урока (кот/пёс)</button>
+    <button id="rnd">Случайные q и p</button>
+  </div>
+  <svg id="hist" viewBox="0 0 560 190" role="img" aria-label="Гистограммы выбора токена"></svg>
+  <div class="legend">
+    <span style="--c: var(--calc)">p: что должно получиться</span>
+    <span style="--c: var(--green)">правило: монетка + замена</span>
+    <span style="--c: var(--blue)">просто из q</span>
+    <span style="--c: var(--red)">монетка без замены (берём только принятые)</span>
+  </div>
+  <div class="status" id="stA"></div>
+</div>
+
+<div class="panel">
+  <h2>Б. Сколько токенов за проход большой модели и какое ускорение?</h2>
+  <div class="knob"><label for="alpha">вероятность приёма α</label><input type="range" id="alpha" min="0.3" max="0.95" step="0.05" value="0.8"><output id="alphaV"></output></div>
+  <div class="knob"><label for="k">длина черновика k</label><input type="range" id="k" min="1" max="10" step="1" value="4"><output id="kV"></output></div>
+  <div class="knob"><label for="c">цена шага черновика c</label><input type="range" id="c" min="0" max="0.3" step="0.01" value="0.05"><output id="cV"></output></div>
+  <div class="controls"><button class="primary" id="pass">Один проход большой модели</button><span id="passInfo" style="font-size:13.5px"></span></div>
+  <div class="draft" id="draft"></div>
+  <div class="grid2">
+    <svg id="chart" viewBox="0 0 380 230" role="img" aria-label="Ускорение в зависимости от длины черновика"></svg>
+    <div class="status" id="stB" style="margin-top:0"></div>
+  </div>
+  <div class="legend" id="legB"></div>
+  <p class="note">Упрощения: каждый токен черновика принимается независимо с одной и той же вероятностью α (в жизни α зависит от места в тексте); проверка k+1 токенов стоит один проход большой модели (видеокарта ждёт память, а не считает); шаг черновика стоит c от шага большой модели. Если сервер упирается в вычисления, проверка дорожает, и ускорение тает — этого здесь нет.</p>
+</div>
+
+<script>
+// CORE-START
+// Plain functions, no DOM. Distributions are arrays of probabilities summing to 1.
+function normalize(w) { const s = w.reduce((a, b) => a + b, 0); return w.map(x => x / s); }
+function sampleFrom(d, rng) { let u = rng(), a = 0; for (let i = 0; i < d.length; i++) { a += d[i]; if (u < a) return i; } return d.length - 1; }
+// One step of the rule: draft token ~ q, accept with prob min(1, p/q), otherwise draw from max(p-q,0) renormalised.
+function ruleStep(p, q, rng) {
+  const x = sampleFrom(q, rng);
+  if (rng() < Math.min(1, p[x] / q[x])) return { tok: x, accepted: true };
+  const r = p.map((pi, i) => Math.max(pi - q[i], 0));
+  return { tok: sampleFrom(normalize(r), rng), accepted: false };
+}
+// Exact output distribution of the rule: min(p,q) + P(reject) * residual.
+function ruleExact(p, q) {
+  const m = p.map((pi, i) => Math.min(pi, q[i])), rej = 1 - m.reduce((a, b) => a + b, 0);
+  const r = p.map((pi, i) => Math.max(pi - q[i], 0)), rs = r.reduce((a, b) => a + b, 0);
+  return m.map((mi, i) => mi + (rs > 0 ? rej * r[i] / rs : 0));
+}
+// Wrong variant 2: accept with min(1, p/q) but on reject emit nothing; keep only accepted tokens.
+function acceptOnlyExact(p, q) { return normalize(p.map((pi, i) => Math.min(pi, q[i]))); }
+// Expected tokens per large-model pass: accepted prefix (geometric, capped at k) plus one more token.
+function expectedTokens(alpha, k) { return alpha >= 1 ? k + 1 : (1 - Math.pow(alpha, k + 1)) / (1 - alpha); }
+function speedup(alpha, k, c) { return expectedTokens(alpha, k) / (1 + k * c); }
+function simulatePass(alpha, k, rng) { let a = 0; while (a < k && rng() < alpha) a++; return a + 1; }
+function bestK(alpha, c, maxK) { let b = 1; for (let k = 2; k <= maxK; k++) if (speedup(alpha, k, c) > speedup(alpha, b, c)) b = k; return b; }
+// CORE-END
+
+const el = id => document.getElementById(id);
+const fmt = (x, d = 2) => x.toFixed(d).replace('.', ',');
+const NAMES = ['кот', 'пёс', 'лиса', 'мышь'];
+let W = { q: [60, 40, 1, 1], p: [30, 70, 1, 1] };   // weights; tokens 3-4 start almost off
+const qs = [], ps = [];
+const rows = el('tokrows');
+NAMES.forEach((n, i) => {
+  const r = document.createElement('div'); r.className = 'tokrow';
+  r.innerHTML = `<b>${n}</b><label><input class="qc" type="range" min="1" max="100" aria-label="q: ${n}"><span></span></label><label><input class="pc" type="range" min="1" max="100" aria-label="p: ${n}"><span></span></label>`;
+  const [qi, pi] = r.querySelectorAll('input'), [qsp, psp] = r.querySelectorAll('span');
+  qi.oninput = () => { W.q[i] = +qi.value; resetA(); };
+  pi.oninput = () => { W.p[i] = +pi.value; resetA(); };
+  qs.push([qi, qsp]); ps.push([pi, psp]); rows.appendChild(r);
+});
+let res = null;   // last simulation
+function dists() { return { q: normalize(W.q), p: normalize(W.p) }; }
+function syncSliders() {
+  const { q, p } = dists();
+  NAMES.forEach((_, i) => {
+    qs[i][0].value = W.q[i]; ps[i][0].value = W.p[i];
+    qs[i][1].textContent = fmt(q[i]); ps[i][1].textContent = fmt(p[i]);
+  });
+}
+function resetA() { res = null; renderA(); }
+function bar(x, y, w, h, c) { return `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, 0)}" rx="2" fill="${c}"/>`; }
+function renderA() {
+  syncSliders();
+  const { p, q } = dists(), n = NAMES.length;
+  const series = [[p, 'var(--calc)'], [res ? res.rule : null, 'var(--green)'], [res ? res.fromQ : null, 'var(--blue)'], [res ? res.acc : null, 'var(--red)']];
+  const H = 140, top = 12, gw = 560 / n, bw = 24;
+  let s = `<line x1="0" x2="560" y1="${top + H}" y2="${top + H}" stroke="#d9dee6"/>`;
+  NAMES.forEach((name, i) => {
+    const x0 = i * gw + (gw - 4 * bw - 9) / 2;
+    series.forEach(([d, c], j) => {
+      if (!d) return;
+      const h = d[i] * H, x = x0 + j * (bw + 3);
+      s += bar(x, top + H - h, bw, h, c) + `<text x="${x + bw / 2}" y="${top + H - h - 3}" text-anchor="middle">${Math.round(d[i] * 100)}%</text>`;
+    });
+    s += `<text x="${i * gw + gw / 2}" y="${top + H + 16}" text-anchor="middle" style="font-size:13px;fill:#1d2430">${name}</text>`;
+  });
+  el('hist').innerHTML = s;
+  let msg;
+  if (!res) {
+    const pr = 1 - p.reduce((a, pi, i) => a + Math.min(pi, q[i]), 0);
+    msg = `Нажмите «Сгенерировать». Сначала предскажите: совпадут ли зелёные столбики с оранжевыми? А синие и красные? Для ваших q и p черновик отвергается в <b>${fmt(pr * 100, 0)}%</b> случаев.`;
+  } else {
+    const dev = m => Math.max(...m.map((v, i) => Math.abs(v - p[i])));
+    msg = `Из ${res.n.toLocaleString('ru')} токенов принято сразу ${fmt(res.acceptedN / res.n * 100, 0)}%. Наибольшее отклонение от p: у правила <b>${fmt(dev(res.rule) * 100, 1)}</b> п.п. (это шум выборки), у «просто из q» — ${fmt(dev(res.fromQ) * 100, 1)}, у «без замены» — ${fmt(dev(res.acc) * 100, 1)}. Точная формула для правила: ${NAMES.map((nm, i) => nm + ' ' + fmt(ruleExact(p, q)[i] * 100, 0) + '%').join(', ')} — те же числа, что у p. Попробуйте сделать q и p одинаковыми: тогда отказов нет.`;
+  }
+  el('stA').innerHTML = msg;
+}
+el('run').onclick = () => {
+  const { p, q } = dists(), n = 10000, N = NAMES.length;
+  const cnt = () => new Array(N).fill(0), rule = cnt(), fromQ = cnt(), acc = cnt();
+  let accN = 0, accTot = 0;
+  for (let t = 0; t < n; t++) {
+    const st = ruleStep(p, q, Math.random); rule[st.tok]++; if (st.accepted) { accN++; acc[st.tok]++; accTot++; }
+    fromQ[sampleFrom(q, Math.random)]++;
+  }
+  res = { n, acceptedN: accN, rule: rule.map(v => v / n), fromQ: fromQ.map(v => v / n), acc: acc.map(v => v / Math.max(accTot, 1)) };
+  renderA();
+};
+el('pre').onclick = () => { W = { q: [60, 40, 1, 1], p: [30, 70, 1, 1] }; resetA(); };
+el('rnd').onclick = () => { W = { q: NAMES.map(() => 1 + Math.floor(Math.random() * 100)), p: NAMES.map(() => 1 + Math.floor(Math.random() * 100)) }; resetA(); };
+
+// ---- Panel B ----
+const AL = [0.5, 0.7, 0.9];
+let passRes = null;
+function params() { return { alpha: +el('alpha').value, k: +el('k').value, c: +el('c').value }; }
+function renderB() {
+  const { alpha, k, c } = params();
+  el('alphaV').textContent = fmt(alpha); el('kV').textContent = k; el('cV').textContent = fmt(c);
+  // chart
+  const L = 36, R = 372, T = 10, B = 200, K = 10, maxY = 5;
+  const xs = kk => L + (kk - 1) / (K - 1) * (R - L), ys = v => B - Math.min(v, maxY) / maxY * (B - T);
+  let s = '';
+  for (let v = 0; v <= maxY; v++) s += `<line x1="${L}" x2="${R}" y1="${ys(v)}" y2="${ys(v)}" stroke="#e3e8ee"/><text x="${L - 6}" y="${ys(v) + 4}" text-anchor="end">${v}×</text>`;
+  for (let kk = 1; kk <= K; kk++) s += `<text x="${xs(kk)}" y="${B + 14}" text-anchor="middle">${kk}</text>`;
+  s += `<text x="${(L + R) / 2}" y="${B + 30}" text-anchor="middle">длина черновика k</text>`;
+  const cols = ['#9aa5b4', '#3b6fc4', '#2e8b57'];
+  const line = (a, col, w, dash) => {
+    let pts = ''; for (let kk = 1; kk <= K; kk++) pts += `${xs(kk)},${ys(speedup(a, kk, c))} `;
+    return `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" ${dash ? 'stroke-dasharray="4 3"' : ''}/>`;
+  };
+  AL.forEach((a, i) => { s += line(a, cols[i], 1.5, true); });
+  s += line(alpha, '#e8710a', 3, false);
+  s += `<circle cx="${xs(k)}" cy="${ys(speedup(alpha, k, c))}" r="5" fill="#e8710a" stroke="#fff" stroke-width="2"/>`;
+  const kb = bestK(alpha, c, K);
+  s += `<path d="M${xs(kb)} ${B} l-4 7 h8z" fill="#1d2430"/>`;
+  el('chart').innerHTML = s;
+  el('legB').innerHTML = `<span style="--c:#e8710a">ваше α = ${fmt(alpha)}</span>` + AL.map((a, i) => `<span style="--c:${cols[i]}">α = ${fmt(a)}</span>`).join('') + `<span style="--c:#1d2430">▲ лучшее k для вашего α</span>`;
+  const E = expectedTokens(alpha, k), S = speedup(alpha, k, c);
+  el('stB').innerHTML = `В среднем за проход: <b>${fmt(E)}</b> токена. Проход вместе с черновиком стоит ${fmt(1 + k * c)} шага большой модели. Ускорение: <b>${fmt(S)}×</b>.<br>Лучшее k при α = ${fmt(alpha)} и c = ${fmt(c)}: <b>${kb}</b> (ускорение ${fmt(speedup(alpha, kb, c))}×). ` +
+    (c === 0 ? 'При c = 0 черновик бесплатен, и длиннее — всегда лучше, но выигрыш быстро утихает.' : 'Каждый лишний токен черновика приносит всё меньше (он нужен, только если принялись все предыдущие), а стоит всегда одинаково: c шага.');
+  drawDraft();
+}
+function drawDraft() {
+  const { k } = params(); let h = '';
+  for (let i = 0; i < k; i++) {
+    const st = passRes && passRes.k === k ? (i < passRes.a ? 'ok' : i === passRes.a && passRes.a < k ? 'bad' : '') : '';
+    h += `<span class="sq ${st}">${st === 'ok' ? '✓' : st === 'bad' ? '✗' : ''}</span>`;
+  }
+  if (passRes && passRes.k === k) h += `<span class="sq extra" title="токен от большой модели">+1</span>`;
+  el('draft').innerHTML = h;
+  el('passInfo').textContent = passRes && passRes.k === k ? `За один проход получили ${passRes.a + 1} ${plural(passRes.a + 1)}` : '';
+}
+function plural(n) { return n % 10 === 1 && n % 100 !== 11 ? 'токен' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? 'токена' : 'токенов'; }
+let timer = null;
+el('pass').onclick = () => {
+  const { alpha, k } = params(); const total = simulatePass(alpha, k, Math.random), a = total - 1;
+  clearTimeout(timer); passRes = null; drawDraft(); let i = 0; el('pass').disabled = true;
+  const tick = () => {
+    i++;
+    if (i <= a) { passRes = { k, a: i, partial: true }; partialDraw(i, k); timer = setTimeout(tick, 260); }
+    else { passRes = { k, a }; drawDraft(); el('pass').disabled = false; }
+  };
+  timer = setTimeout(tick, 200);
+};
+function partialDraw(i, k) {
+  let h = ''; for (let j = 0; j < k; j++) h += `<span class="sq ${j < i ? 'ok' : ''}">${j < i ? '✓' : ''}</span>`;
+  el('draft').innerHTML = h; el('passInfo').textContent = '';
+}
+['alpha', 'k', 'c'].forEach(id => el(id).oninput = () => { clearTimeout(timer); el('pass').disabled = false; passRes = null; renderB(); });
+renderA(); renderB();
+</script>
+</body>
+</html>
