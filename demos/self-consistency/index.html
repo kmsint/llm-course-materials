@@ -38,11 +38,16 @@
   .axis { stroke: var(--line); }
   .lbl { fill: var(--muted); font-size: 11px; }
   .legend { font-size: 13px; color: var(--muted); }
+  [hidden] { display: none !important; }
+  .read3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .read3 div { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+  .read3 b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .backlink { font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
-<h1>Спросить несколько раз и проголосовать</h1>
-<p class="sub">Модель решает задачу n раз независимо: каждая цепочка рассуждений верна с вероятностью p, а ошибочные ответы делятся между несколькими неверными вариантами. Побеждает ответ, который встретился чаще всех.</p>
+<h1 id="h1">Спросить несколько раз и проголосовать</h1>
+<p class="sub" id="sub">Модель решает задачу n раз независимо: каждая цепочка рассуждений верна с вероятностью p, а ошибочные ответы делятся между несколькими неверными вариантами. Побеждает ответ, который встретился чаще всех.</p>
 
 <div class="panel">
   <h2>Настройки</h2>
@@ -77,12 +82,84 @@
   <div class="legend">Точка — текущее n. Пунктир — точность одного ответа p. Ничьи решаются жребием. Кривая посчитана точно, по формулам теории вероятностей.</div>
 </div>
 
+<div class="panel" id="vset" hidden>
+  <h2>Настройки</h2>
+  <div class="controls">
+    <div class="ctl">
+      <label for="vp">Вероятность верного решения p <b id="vpv"></b></label>
+      <input id="vp" type="range" min="0.05" max="0.95" step="0.05" value="0.4">
+    </div>
+    <div class="ctl">
+      <label for="vmu">Качество проверяющего μ <b id="vmuv"></b></label>
+      <input id="vmu" type="range" min="0" max="3" step="0.1" value="1">
+      <div class="hint">На сколько оценка верного решения в среднем выше оценки неверного. 0 — оценки ничего не говорят</div>
+    </div>
+    <div class="ctl">
+      <label for="vsw">Разброс оценок неверных решений <b id="vswv"></b></label>
+      <input id="vsw" type="range" min="1" max="2" step="0.1" value="1">
+      <div class="hint">1 — как у верных. Больше — часть неверных решений проверяющему кажется очень убедительной</div>
+    </div>
+    <div class="ctl">
+      <label for="vk">Разных неверных ответов <b id="vkv"></b></label>
+      <input id="vk" type="range" min="1" max="5" step="1" value="5">
+      <div class="hint">Нужно только голосованию: оно сравнивает ответы друг с другом</div>
+    </div>
+    <div class="ctl">
+      <label for="vn">Сколько решений n <b id="vnv"></b></label>
+      <input id="vn" type="range" min="1" max="41" step="1" value="10">
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="vexp" hidden>
+  <h2>Один эксперимент: оценки n решений</h2>
+  <div class="row"><button id="vgo" type="button">Сгенерировать n решений</button></div>
+  <svg id="strip" viewBox="0 0 600 110" role="img" aria-label="Оценки проверяющего для n решений" style="margin-top:8px"></svg>
+  <div class="verdict" id="vverdict"></div>
+</div>
+
+<div class="panel" id="vcurve" hidden>
+  <h2>Точность в зависимости от n</h2>
+  <svg id="vchart" viewBox="0 0 600 260" role="img" aria-label="Точность голосования, best-of-n и оракула в зависимости от n"></svg>
+  <div class="legend"><span style="color:#2c6fbb">■</span> голосование, <span style="color:#e8710a">■</span> best-of-n по оценке проверяющего, <span style="color:#2e8b57">■</span> оракул: «среди n есть верное решение», проверяющий не нужен. Пунктир — точность одного решения p. Точки — текущее n.</div>
+  <div class="read3">
+    <div>голосование<b id="rv"></b></div>
+    <div>best-of-n<b id="rb"></b></div>
+    <div>оракул<b id="ro"></b></div>
+  </div>
+  <div class="legend" style="margin-top:8px">Игрушечная модель: верное решение получает оценку из нормального распределения со средним μ и разбросом 1, неверное — со средним 0 и разбросом из ползунка. Выбираем решение с наибольшей оценкой. Кривая best-of-n посчитана интегралом, голосование — по формулам, как в обычном режиме демки.</div>
+</div>
+<div class="backlink" id="back" hidden><a href="?">← к обычному режиму: голосование ответов</a></div>
+
 <script>
+// CORE-BEGIN (best-of-n with a noisy verifier; no DOM access, checked by a node script)
+function erfc(x) {  // Numerical Recipes erfc, relative error < 1.2e-7
+  const z = Math.abs(x), t = 1 / (1 + 0.5 * z);
+  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return x >= 0 ? r : 2 - r;
+}
+const Phi = x => 0.5 * erfc(-x / Math.SQRT2);
+const phi = x => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+// Each attempt: correct w.p. p with score N(mu, 1); wrong with score N(0, sw). The best-scored attempt is the pick.
+// P(pick is correct) = integral of n * p * phi(x - mu) * F(x)^(n-1) dx, F = p*Phi(x - mu) + (1-p)*Phi(x / sw).
+function bestOfN(p, mu, sw, n) {
+  const a = -9, b = mu + 10, N = 1200, h = (b - a) / N;
+  let sum = 0;
+  for (let i = 0; i <= N; i++) {
+    const x = a + i * h, F = p * Phi(x - mu) + (1 - p) * Phi(x / sw);
+    sum += n * p * phi(x - mu) * Math.pow(F, n - 1) * (i === 0 || i === N ? 1 : i % 2 ? 4 : 2);
+  }
+  return sum * h / 3;
+}
+const oracle = (p, n) => 1 - Math.pow(1 - p, n);
+// CORE-END
+
 (() => {
   const $ = id => document.getElementById(id);
   const WRONG = ['--w1', '--w2', '--w3', '--w4', '--w5'].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
   const OK = getComputedStyle(document.documentElement).getPropertyValue('--ok').trim();
   const LABELS = ['42', '41', '24', '44', '12', '40'];  // index 0 is the right answer
+  const VER = new URLSearchParams(location.search).get('mode') === 'verifier';
   let rng = mulberry32(1);
   function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -179,11 +256,76 @@
   }
   function labels() { const { p, k, n } = state(); $('pv').textContent = p.toFixed(2); $('kv').textContent = k; $('nv').textContent = n; }
 
+  if (!VER) {
   ['p', 'k'].forEach(id => $(id).addEventListener('input', () => { labels(); recompute(); draw(); runOnce(); }));
   $('n').addEventListener('input', () => { labels(); draw(); runOnce(); });
   $('go').addEventListener('click', runOnce);
   window.addEventListener('resize', () => { reserve(); draw(); });
   labels(); reserve(); recompute(); draw(); runOnce();
+  } else initVerifier();
+
+  // ---- best-of-n mode (?mode=verifier) ----
+  function initVerifier() {
+    const DEFAULT = ['vset', 'vexp', 'vcurve', 'back'];
+    document.querySelectorAll('.panel').forEach(el => { if (!DEFAULT.includes(el.id)) el.hidden = true; });
+    DEFAULT.forEach(id => $(id).hidden = false);
+    $('h1').textContent = 'Лучший из n по оценке проверяющего';
+    $('sub').textContent = 'Модель пишет n решений, проверяющая модель ставит каждому оценку, берём решение с наибольшей оценкой. Каждое решение верно с вероятностью p, а оценка проверяющего — число с шумом: у верных решений она в среднем на μ выше.';
+    document.title = 'Лучший из n по оценке проверяющего';
+    const vs = () => ({ p: +$('vp').value, mu: +$('vmu').value, sw: +$('vsw').value, k: +$('vk').value, n: +$('vn').value });
+    let bon = [], vote = [];
+    const C_V = '#2c6fbb', C_B = '#e8710a', C_O = OK, pc = v => (v * 100).toFixed(1).replace('.', ',') + '%';
+    function recomputeV() {
+      const { p, mu, sw, k } = vs();
+      bon = []; vote = [];
+      for (let n = 1; n <= 41; n++) { bon.push(bestOfN(p, mu, sw, n)); vote.push(exactAccuracy(p, k, n)); }
+    }
+    function drawV() {
+      const { p, n } = vs();
+      const W = Math.round(Math.max(320, Math.min(600, $('vchart').clientWidth || 600))), H = 260, L = 40, R = 12, T = 12, B = 30;
+      $('vchart').setAttribute('viewBox', `0 0 ${W} ${H}`);
+      const x = i => L + (i - 1) / 40 * (W - L - R), y = v => T + (1 - v) * (H - T - B);
+      let s = '';
+      for (let v = 0; v <= 1.0001; v += 0.25) s += `<line class="axis" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 100)}%</text>`;
+      (W < 450 ? [1, 10, 20, 30, 41] : [1, 5, 10, 15, 20, 25, 30, 35, 41]).forEach(i => s += `<text class="lbl" x="${x(i)}" y="${H - 10}" text-anchor="middle">${i}</text>`);
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="#5d6878" stroke-dasharray="5 4"/>`;
+      const line = (arr, c) => `<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${arr.map((v, i) => x(i + 1) + ',' + y(v)).join(' ')}"/><circle cx="${x(n)}" cy="${y(arr[n - 1])}" r="5.5" fill="${c}"/>`;
+      const orc = Array.from({ length: 41 }, (_, i) => oracle(p, i + 1));
+      s += line(orc, C_O) + line(vote, C_V) + line(bon, C_B);
+      $('vchart').innerHTML = s;
+      $('rv').textContent = pc(vote[n - 1]); $('rb').textContent = pc(bon[n - 1]); $('ro').textContent = pc(orc[n - 1]);
+    }
+    function gauss() { let u = 0; while (u === 0) u = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng()); }
+    function strip() {
+      const { p, mu, sw, n } = vs();
+      const items = Array.from({ length: n }, () => { const ok = rng() < p; return { ok, sc: ok ? mu + gauss() : sw * gauss() }; });
+      let best = 0; items.forEach((it, i) => { if (it.sc > items[best].sc) best = i; });
+      const W = Math.round(Math.max(320, Math.min(600, $('strip').clientWidth || 600))), H = 110, L = 12, R = 12, lo = -6, hi = 9;
+      $('strip').setAttribute('viewBox', `0 0 ${W} ${H}`);
+      const x = v => L + (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (W - L - R);
+      let s = `<line class="axis" x1="${L}" x2="${W - R}" y1="88" y2="88"/>`;
+      for (let v = -6; v <= 9; v += 3) s += `<text class="lbl" x="${x(v)}" y="104" text-anchor="middle">${v}</text>`;
+      s += `<text class="lbl" x="${W - R}" y="12" text-anchor="end">оценка проверяющего →</text>`;
+      items.forEach((it, i) => {
+        const cy = 70 - (i % 6) * 9;
+        s += `<circle cx="${x(it.sc)}" cy="${cy}" r="4" fill="${it.ok ? OK : '#c0392b'}" fill-opacity=".85"/>`;
+        if (i === best) s += `<circle cx="${x(it.sc)}" cy="${cy}" r="8" fill="none" stroke="#1d2430" stroke-width="2"/>`;
+      });
+      $('strip').innerHTML = s;
+      const c = items.filter(i => i.ok).length, hit = items[best].ok;
+      const vd = $('vverdict'); vd.className = 'verdict ' + (hit ? 'ok' : 'bad');
+      vd.textContent = `Верных решений: ${c} из ${n} (зелёные точки). Проверяющий выбрал (кружок) ${hit ? 'верное' : 'неверное'} решение.` +
+        (!hit && c > 0 ? ' Верное среди n было, но оценка у него ниже.' : (!hit ? ' Верных решений не было вовсе.' : ''));
+    }
+    function labelsV() { const { p, mu, sw, k, n } = vs();
+      $('vpv').textContent = p.toFixed(2); $('vmuv').textContent = mu.toFixed(1); $('vswv').textContent = sw.toFixed(1); $('vkv').textContent = k; $('vnv').textContent = n; }
+    ['vp', 'vmu', 'vsw', 'vk'].forEach(id => $(id).addEventListener('input', () => { labelsV(); recomputeV(); drawV(); strip(); }));
+    $('vn').addEventListener('input', () => { labelsV(); drawV(); strip(); });
+    $('vgo').addEventListener('click', strip);
+    window.addEventListener('resize', () => { drawV(); strip(); });
+    $('vverdict').style.minHeight = '4.4em';
+    labelsV(); recomputeV(); drawV(); strip();
+  }
 })();
 </script>
 </body>
