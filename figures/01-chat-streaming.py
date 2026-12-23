@@ -5,8 +5,8 @@ token at a time. The tokens come from tiktoken's o200k_base (the GPT-4o tokenize
 are real ones. Faint alternating highlights show where one token ends and the next begins; the
 step's caption explains them, and tokens proper are introduced in the next step (1.2.3).
 
-A real chat streams tens of tokens per second and repaints in bursts, which is too fast to see
-single tokens (the author's screen recording came out useless). The GIF runs at ~5 tokens/s.
+A real chat streams tens of tokens per second and repaints in bursts, so a screen recording does
+not show single tokens. The GIF runs at ~5 tokens/s.
 
 The layout is computed once for the final text, so lines never re-wrap while the answer grows.
 
