@@ -138,7 +138,9 @@ function axes(g, nx, ny) {
   ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(X(lo), Y(0)); ctx.lineTo(X(hi), Y(0)); ctx.moveTo(X(0), Y(lo)); ctx.lineTo(X(0), Y(hi)); ctx.stroke();
   ctx.fillStyle = "#6b6b70"; ctx.font = "13px system-ui, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("0", X(0), oy + S + 16); ctx.fillText("1", X(1), oy + S + 16); ctx.fillText(nx, X(hi) - 12, oy + S + 16);
+  ctx.fillText("0", X(0), oy + S + 16); ctx.fillText("1", X(1), oy + S + 16); 
+  // On a phone the plot is about 115 px wide: with the arrow the axis name runs into the "1".
+  if (S < 160) { ctx.textAlign = "right"; ctx.fillText(nx.replace(" →", ""), X(hi) + 6, oy + S + 16); } else ctx.fillText(nx, X(hi) - 12, oy + S + 16);
   ctx.textAlign = "right"; ctx.fillText("0", ox - 4, Y(0) + 4); ctx.fillText("1", ox - 4, Y(1) + 4); ctx.fillText(ny, ox - 4, Y(hi) + 10);
 }
 function line(g, a, b, c, color, dashed) {   // a·u + b·v + c = 0, clipped to the plot square

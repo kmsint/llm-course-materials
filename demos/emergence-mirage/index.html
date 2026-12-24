@@ -129,7 +129,7 @@
     s += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle" font-size="12" fill="#5d6878">размер модели, параметров (лог. шкала)</text>`;
     s += path(softScore, "#2f7dd1", false);
     if (revealed) s += path(x => allCorrect(x, n), "#d9480f", false);
-    else s += `<text x="${(L + W - R) / 2}" y="${py(0.5)}" text-anchor="middle" font-size="14" fill="#5d6878">` + (W < 500 ? `<tspan x="${(L + W - R) / 2}">Угадайте форму «все цифры</tspan><tspan x="${(L + W - R) / 2}" dy="18">верны» при n = ${n}</tspan>` : `Угадайте форму «все цифры верны» при n = ${n}`) + `</text>`;
+    else s += `<text x="${(L + W - R) / 2}" y="${py(W < 500 ? 0.35 : 0.5)}" text-anchor="middle" font-size="14" fill="#5d6878">` + (W < 500 ? `<tspan x="${(L + W - R) / 2}">Угадайте форму «все цифры</tspan><tspan x="${(L + W - R) / 2}" dy="18">верны» при n = ${n}</tspan>` : `Угадайте форму «все цифры верны» при n = ${n}`) + `</text>`;
     $("chart").innerHTML = s;
     $("m-soft").textContent = human(sizeAt(0.5, 1));
     $("m-sharp").textContent = revealed ? human(sizeAt(0.5, n)) + " (в " + Math.round(sizeAt(0.5, n) / sizeAt(0.5, 1)) + " раз больше)" : "?";

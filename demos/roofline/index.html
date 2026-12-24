@@ -133,7 +133,7 @@ function mk(W, H, m, x0, x1, y0, y1) {
 }
 function grid(sc, W, H, m, xt, yt, xl, yl, yfmt) {
   let s = '';
-  xt.forEach(v => { const x = sc.lx(v); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="#e6eaf0"/><text x="${x}" y="${H - m.b + 13}" text-anchor="middle">${fmtNum(v, 0)}</text>`; });
+  xt.forEach(v => { const x = sc.lx(v); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="#e6eaf0"/><text x="${x}" y="${H - m.b + 13}" text-anchor="${x > W - 16 ? 'end' : 'middle'}">${fmtNum(v, 0)}</text>`; });
   yt.forEach(v => { const y = sc.ly(v); s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="#e6eaf0"/><text x="${m.l - 4}" y="${y + 4}" text-anchor="end">${yfmt(v)}</text>`; });
   s += `<text x="${(m.l + W - m.r) / 2}" y="${H - 4}" text-anchor="middle">${xl}</text>`;
   s += `<text x="10" y="${(m.t + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 10 ${(m.t + H - m.b) / 2})">${yl}</text>`;
