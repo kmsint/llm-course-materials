@@ -154,7 +154,10 @@ function render() {
   document.getElementById("out").innerHTML = html;
   const { m, single } = build(n);
   const fmt = x => x.toLocaleString("ru-RU");
-  document.getElementById("ctx").textContent = n === 1 ? "1" : fmt(m.size);
+  // Two significant digits only: the exact count for n = 4 is the answer of the quiz that follows in the course
+  // (lesson 2.3). The integer percentage next to it does not let one recover it.
+  const rough = x => x < 100 ? fmt(x) : "≈ " + (x < 1000 ? x : x / 1000).toLocaleString("ru-RU", { maximumSignificantDigits: 2 }) + (x < 1000 ? "" : " тыс.");
+  document.getElementById("ctx").textContent = n === 1 ? "1" : rough(m.size);
   document.getElementById("single").textContent = Math.round(100 * single / m.size) + "%";
   document.getElementById("copied").textContent = Math.round(100 * mask.filter(Boolean).length / g.length) + "%";
 }
