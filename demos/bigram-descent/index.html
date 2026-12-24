@@ -45,6 +45,33 @@
   .msg { min-height:4em; margin:8px 0 0; color:var(--muted); font-size:14px; }
   .note { font-size:13px; color:var(--muted); margin:6px 0 0; min-height:3.9em; }
   @media (max-width:640px) { .msg { min-height:6.4em; } .note { min-height:6.4em; } }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  h3 { font-size: 13px; margin: 6px 0 2px; line-height: 1.25; }
+  #shown { gap: 6px; flex-wrap: nowrap; }
+  #shown button { flex: 1; font-size: 13px; padding: 2px 6px; }
+  .cols { gap: 4px; }
+  th { height: 20px; }
+  td { height: 36px; }
+  table { font-size: 12px; }
+  .line { height: 22px; }
+  .head { height: 16px; }
+  .knob { height: 36px; }
+  .knob input { height: 36px; margin: 0; }
+  .row { gap: 6px; margin: 0 !important; }
+  .row button { font-size: 13px; padding-left: 10px; padding-right: 10px; }
+  .stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; margin-top: 6px; }
+  .stat { padding: 4px 6px; }
+  .stat b { font-size: 16px; }
+  .stat > span { font-size: 12px; line-height: 1.2; display: block; }
+  .msg { min-height: 5.4em; font-size: 13px; margin-top: 4px; }
+  }
 </style>
 </head>
 <body>
@@ -166,7 +193,7 @@ function drawRow() {
   }).join("");
 }
 function drawChart() {
-  const svg = $("chart"), W = Math.max(280, svg.clientWidth), H = 190, L = 40, R = 8, T = 8, B = 22;
+  const svg = $("chart"), W = Math.max(280, svg.clientWidth), H = W < 420 ? 140 : 190, L = 40, R = 8, T = 8, B = 22;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.style.height = H + "px";
   const xmax = Math.max(100, steps), y0 = 0.5, y1 = 2.1;
   const x = s => L + s / xmax * (W - L - R), y = v => T + (y1 - Math.max(y0, Math.min(y1, v))) / (y1 - y0) * (H - T - B);
@@ -211,6 +238,15 @@ $("eta").oninput = render;
 document.querySelectorAll("#shown button").forEach(b => b.onclick = () => { view = b.dataset.m; render(); });
 window.addEventListener("resize", render);
 render();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.note', 'Что это за модель']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

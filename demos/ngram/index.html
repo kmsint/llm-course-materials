@@ -33,6 +33,17 @@
     .stat b { font-size:18px; }
     .stat span { font-size:11px; line-height:1.25; display:block; }
   }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .stat span { font-size: 12px; }
+  input[type=range] { height: 36px; margin: 0; }
+  }
 </style>
 </head>
 <body>

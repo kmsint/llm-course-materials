@@ -31,6 +31,25 @@
   li .s { font-variant-numeric:tabular-nums; font-size:14px; text-align:right; }
   .note { color:var(--muted); font-size:13px; margin-top:10px; }
   [hidden] { display:none !important; }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .tabs { margin-bottom: 4px; }
+  .row { gap: 4px; margin-bottom: 4px; }
+  input[type=text] { min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
+  #p-anal input[type=text] { width: 6.4em; font-size: 13px; padding-left: 4px; padding-right: 4px; }
+  .chips { gap: 4px; margin-bottom: 4px; }
+  .status { margin: 4px 0; }
+  li { height: 24px; }
+  ol { margin-top: 4px; margin-bottom: 4px; }
+  .note { font-size: 12px; line-height: 1.3; }
+  label.check { font-size: 13px; min-height: 36px; }
+  }
 </style>
 </head>
 <body>

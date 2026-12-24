@@ -30,6 +30,24 @@
   .note { font-size: 13px; color: var(--muted); }
   .hide { display: none; }
   @media (max-width: 480px) { .status { min-height: 11em; } }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .modes { gap: 4px; margin-bottom: 4px; }
+  .modes button { flex: 1; padding-left: 6px; padding-right: 6px; font-size: 13px; }
+  .panel { padding: 6px 8px; margin-bottom: 4px; }
+  .stage { margin-bottom: 4px; }
+  .ctl label { font-size: 13px; }
+  .ctl input[type=range] { height: 36px; margin: 0; }
+  .metrics { gap: 0 12px; font-size: 13px; }
+  .row { gap: 6px; margin: 4px 0; }
+  .status { margin-top: 4px; padding: 4px 8px; font-size: 13px; }
+  }
 </style>
 </head>
 <body>
@@ -276,6 +294,15 @@ function assign(D, x) {
   window.__diff = { stats: () => stats(states[states.length - 1]), steps: n => setSteps(n, true), state: () => ({ tab, nSteps, k: +$("k").value }) };
   sizeCanvas(); makeData(); makeNoise(); setSteps(20, false);
 })();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub', 'Что тут происходит'], ['p.note', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

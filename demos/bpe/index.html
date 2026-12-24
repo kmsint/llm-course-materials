@@ -48,6 +48,36 @@
     .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
     .last { min-height: 4.35em; }
   }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  body { padding: 0; }
+  .wrap { padding: 8px; }
+  .controls { flex-wrap: nowrap; }
+  .controls button { flex: 1; padding-left: 4px; padding-right: 4px; }
+  .stats { gap: 4px; margin-bottom: 4px; grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .stat { padding: 2px 4px; }
+  .stat b { font-size: 15px; }
+  .stat span { font-size: 12px; line-height: 1.15; display: block; overflow-wrap: anywhere; }
+  .last { margin-bottom: 4px; font-size: 13px; min-height: 4.05em; }
+  .grid { gap: 6px; }
+  .box { height: 170px; padding: 6px; }
+  .box.side { height: 96px; }
+  .tokens { line-height: 1.7; }
+  .enc { padding: 6px; margin-top: 6px; }
+  .enc h2 { font-size: 14px; margin-bottom: 4px; }
+  .enc input[type=text] { height: 36px; margin-bottom: 2px; }
+  .enc input[type=range] { height: 36px; margin: 0; }
+  .enc .out { min-height: 3.4em; line-height: 1.7; margin-top: 0; }
+  .enc .cnt { font-size: 13px; margin-top: 2px; }
+  details { margin-top: 4px; }
+  summary { line-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -215,6 +245,15 @@ document.getElementById('encIn').addEventListener('input', renderEncode);
 document.getElementById('encSlider').addEventListener('input', renderEncode);
 document.getElementById('src').value = DEFAULT_TEXT;
 init(DEFAULT_TEXT);
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['.wrap > p.hint', 'Что тут происходит']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

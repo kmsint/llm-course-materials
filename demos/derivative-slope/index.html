@@ -20,6 +20,23 @@
   .stat span { color:var(--muted); font-size:13px; }
   .msg { min-height:3em; margin:10px 0 0; color:var(--muted); font-size:14px; }
   @media (max-width:640px) { p.msg { min-height:4.5em; } }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  label.w { margin-bottom: 4px; gap: 8px; }
+  label.w input { height: 36px; margin: 0; }
+  canvas { height: 200px; }
+  .stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; margin-top: 6px; }
+  .stat { padding: 4px 6px; }
+  .stat b { font-size: 16px; }
+  .stat span { font-size: 12px; line-height: 1.2; display: block; }
+  p.msg { min-height: 5.4em; margin-top: 6px; font-size: 13px; }
+  }
 </style>
 </head>
 <body>

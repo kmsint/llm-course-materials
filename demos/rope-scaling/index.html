@@ -37,6 +37,29 @@
   .legend .sw { font-style: normal; display: inline-block; width: 12px; height: 3px; margin-right: 5px; vertical-align: 3px; background: var(--c); }
   .note { color: var(--muted); font-size: 13px; margin: 0; }
   text { font-family: inherit; }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .panel { padding: 6px 8px; margin-bottom: 6px; }
+  .panel h2 { font-size: 12px; margin-bottom: 2px; letter-spacing: 0; }
+  .row { gap: 4px; margin-bottom: 4px; }
+  .row button { font-size: 13px; padding-left: 8px; padding-right: 8px; }
+  .ctl { gap: 0 6px; margin-bottom: 0; }
+  .ctl input[type=range] { height: 36px; margin: 0; }
+  #newlen { min-height: 0 !important; margin-top: 2px !important; }
+  .two { gap: 0; }
+  svg text { font-size: 14px; }
+  .legend { font-size: 12px; gap: 0 8px; }
+  .note { font-size: 12px; margin: 2px 0 !important; }
+  .presets { min-height: 0; }
+  .read { font-size: 13px; line-height: 1.35; min-height: 17em; }
+  .summary { font-size: 13px; line-height: 1.35; min-height: 0; }
+  }
 </style>
 </head>
 <body>
@@ -220,6 +243,15 @@ el('s').addEventListener('input', e => { st.s = +e.target.value; render(); });
 el('p').addEventListener('input', e => { st.p = +e.target.value; render(); });
 el('pair').addEventListener('input', e => { st.pair = +e.target.value - 1; render(); });
 render();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub', 'Что тут происходит'], ['body > p.note', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

@@ -26,6 +26,25 @@
   label.res[hidden] { display:none; }
   label.res { display:flex; gap:8px; align-items:center; color: var(--fg); margin-bottom: 10px; }
   .note { font-size: 14px; color: var(--muted); margin-top: 8px; }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  body { padding: 0; }
+  main { padding: 8px; }
+  .controls { gap: 2px; margin-bottom: 4px; }
+  input[type=range] { height: 36px; margin: 0; }
+  label.res { min-height: 36px; font-size: 13px; }
+  .presets { gap: 4px; margin-bottom: 4px; }
+  .presets button { flex: 1; font-size: 13px; line-height: 1.2; padding-left: 4px; padding-right: 4px; }
+  .readout, .readout.res { padding: 6px 8px; font-size: 13px; min-height: 5.6em; }
+  svg { height: 210px; }
+  .axis text { font-size: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -51,7 +70,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let W = 820; const H = 300, L = 52, R = 10, T = 10, B = 30;
+let W = 820; const H = matchMedia('(max-width: 480px)').matches ? 210 : 300, L = 52, R = 10, T = 10, B = 30;
 const MIN_EXP = -10, MAX_EXP = 10;
 
 // Scalar model. Plain chain: each step multiplies the signal by f, so after n steps it is |f|^n.
@@ -143,6 +162,15 @@ window.addEventListener('resize', draw);
 // The residual checkbox is shown only for ?residual=1 (embedded in the residual-connection step).
 if (new URLSearchParams(location.search).get('residual') === '1') $('resrow').hidden = false;
 setMode(false, true);
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.lead', 'Что тут происходит'], ['p.note:not([id])', 'Как читать шкалу'], ['#resnote', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

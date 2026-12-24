@@ -43,6 +43,31 @@
   .hidden-msg[hidden] { display: none; }
   .status { margin-top: 12px; padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 7em; font-size: 14px; }
   .note { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .row { gap: 0 8px; margin-bottom: 0; }
+  .row .modes { width: 100%; margin-bottom: 4px !important; }
+  .row .modes button { flex: 1; }
+  .row label { font-size: 13px; min-height: 36px; display: inline-flex; align-items: center; gap: 6px; }
+  .row label:has(select) { width: 100%; margin-bottom: 4px; }
+  .row select { flex: 1; }
+  .layer { gap: 6px; margin-bottom: 4px; }
+  .layer input { flex: 1; min-width: 0; height: 36px; margin: 0; }
+  .grid { gap: 6px; }
+  .panel { padding: 4px 8px; }
+  .panel h2 { font-size: 12px; margin-bottom: 2px; letter-spacing: 0; }
+  .tops { gap: 1px; }
+  .top { height: 20px; }
+  .top .tr { height: 14px; }
+  svg text { font-size: 14px; }
+  .status { margin-top: 6px; min-height: 5.6em; padding: 4px 8px; font-size: 13px; }
+  }
 </style>
 </head>
 <body>
@@ -136,7 +161,9 @@ function setRange() {
   $("layer").max = L; layer = Math.min(layer, L); $("layer").value = layer;
 }
 
-const CW = 360, CH = 180, ML = 34, MR = 10, MT = 10, MB = 34;
+const NARROW = matchMedia('(max-width: 480px)').matches;
+if (NARROW) document.getElementById('chart').setAttribute('viewBox', '0 0 360 160');
+const CW = 360, CH = NARROW ? 160 : 180, ML = NARROW ? 42 : 34, MR = 10, MT = 10, MB = 34;
 function render() {
   const m = DATA.models[mi], p = cur(), L = m.n_layers;
   $("layer-label").textContent = "после блока " + layer + " из " + L;
@@ -186,6 +213,15 @@ $("chart").addEventListener("pointerdown", function mv(e) {
 });
 
 buildModels(); buildPrompts(); setRange(); render();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub', 'Что тут происходит'], ['p.note', 'Чему в линзе не верить']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>
