@@ -55,7 +55,7 @@ plus(650); skip(355, 650); up(680, 735)
 box(735, "LayerNorm", "#ffffff"); up(819, 855)
 box(855, "FFN", "#ddefd9", h=70); up(925, 945)
 plus(975); skip(708, 975); up(1005, 1060)
-ax.text(850, 500, "поток\nидёт\nв обход", ha="left", va="center", fontsize=23, color=BLUE)
+ax.text(880, 500, "поток идёт в обход", ha="center", va="center", rotation=90, fontsize=23, color=BLUE)
 
 box(1060, "последний LayerNorm", "#ffffff"); up(1144, 1180)
 box(1180, "выходной слой + softmax", "#dce6f2"); up(1264, 1310)
