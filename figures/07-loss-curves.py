@@ -29,7 +29,8 @@ train = 1.2 + 2.8 * np.exp(-s / 150) - 0.0004 * s + noise(0.015)
 val = 1.75 + 2.25 * np.exp(-s / 150) + 0.0009 * np.maximum(s - 300, 0) + noise(0.015)
 
 # Every panel shows both curves, so the overfitting one cannot be spotted by its legend alone.
-fig, axes = plt.subplots(2, 2, figsize=(10, 6), sharex=True)
+plt.rcParams.update({"font.size": 24})
+fig, axes = plt.subplots(4, 1, figsize=(10, 14), sharex=True)
 panels = [
     ("А", [(healthy, "обучение"), (healthy_val, "проверка")]),
     ("Б", [(train, "обучение"), (val, "проверка")]),
@@ -38,15 +39,14 @@ panels = [
 ]
 for ax, (name, lines) in zip(axes.flat, panels):
     for y, label in lines:
-        ax.plot(s, y, label=label, lw=1.2)
-    ax.set_title(name, fontsize=16, loc="left")
+        ax.plot(s, y, label=label, lw=2)
+    ax.set_title(name, loc="left", fontweight="bold")
     ax.set_ylim(0.5, 6)
     ax.grid(alpha=0.3)
     if name == "А":
         ax.legend()
-for ax in axes[1]:
-    ax.set_xlabel("шаг обучения")
-for ax in axes[:, 0]:
+axes[-1].set_xlabel("шаг обучения")
+for ax in axes:
     ax.set_ylabel("лосс")
 fig.tight_layout()
-fig.savefig(sys.argv[1], dpi=110)
+fig.savefig(sys.argv[1], dpi=100)
