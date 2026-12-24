@@ -111,15 +111,17 @@ function bestK(alpha, c, maxK) { let b = 1; for (let k = 2; k <= maxK; k++) if (
 const el = id => document.getElementById(id);
 const fmt = (x, d = 2) => x.toFixed(d).replace('.', ',');
 const NAMES = ['кот', 'пёс', 'лиса', 'мышь'];
-let W = { q: [60, 40, 1, 1], p: [30, 70, 1, 1] };   // weights; tokens 3-4 start almost off
+// Tokens 3-4 are off in the lesson example, so that q and p on screen are exactly the lesson's 0,6/0,4 and 0,3/0,7.
+const lessonWeights = () => ({ q: [60, 40, 0, 0], p: [30, 70, 0, 0] });
+let W = lessonWeights();
 const qs = [], ps = [];
 const rows = el('tokrows');
 NAMES.forEach((n, i) => {
   const r = document.createElement('div'); r.className = 'tokrow';
-  r.innerHTML = `<b>${n}</b><label><input class="qc" type="range" min="1" max="100" aria-label="q: ${n}"><span></span></label><label><input class="pc" type="range" min="1" max="100" aria-label="p: ${n}"><span></span></label>`;
+  r.innerHTML = `<b>${n}</b><label><input class="qc" type="range" min="0" max="100" aria-label="q: ${n}"><span></span></label><label><input class="pc" type="range" min="0" max="100" aria-label="p: ${n}"><span></span></label>`;
   const [qi, pi] = r.querySelectorAll('input'), [qsp, psp] = r.querySelectorAll('span');
-  qi.oninput = () => { W.q[i] = +qi.value; resetA(); };
-  pi.oninput = () => { W.p[i] = +pi.value; resetA(); };
+  qi.oninput = () => { setWeight(W.q, i, +qi.value); };
+  pi.oninput = () => { setWeight(W.p, i, +pi.value); };
   qs.push([qi, qsp]); ps.push([pi, psp]); rows.appendChild(r);
 });
 let res = null;   // last simulation
@@ -132,6 +134,7 @@ function syncSliders() {
   });
 }
 function resetA() { res = null; renderA(); }
+function setWeight(w, i, v) { w[i] = v || (w.some((x, j) => j !== i && x > 0) ? 0 : 1); resetA(); }
 function bar(x, y, w, h, c) { return `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, 0)}" rx="2" fill="${c}"/>`; }
 function renderA() {
   syncSliders();
@@ -170,7 +173,7 @@ el('run').onclick = () => {
   res = { n, acceptedN: accN, rule: rule.map(v => v / n), fromQ: fromQ.map(v => v / n), acc: acc.map(v => v / Math.max(accTot, 1)) };
   renderA();
 };
-el('pre').onclick = () => { W = { q: [60, 40, 1, 1], p: [30, 70, 1, 1] }; resetA(); };
+el('pre').onclick = () => { W = lessonWeights(); resetA(); };
 el('rnd').onclick = () => { W = { q: NAMES.map(() => 1 + Math.floor(Math.random() * 100)), p: NAMES.map(() => 1 + Math.floor(Math.random() * 100)) }; resetA(); };
 
 // ---- Panel B ----

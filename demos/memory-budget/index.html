@@ -268,6 +268,7 @@ function tokens(n) {
 }
 function ctxFull(n) { return num(n, 0); }
 
+let pageDefaults = null; // model-bound settings as the page opened (URL variant included)
 const state = { model: 'qwen3-8b', cfg: null, fmt: 'q8_0', ctxExp: 15, sessions: 1, kv: 'bf16', variant: 'model', gpuGB: 24, ovhGB: 2, custom: false };
 function setModel(id) {
   const m = modelById(id);
@@ -304,7 +305,12 @@ function buildControls() {
   }
   sel.onchange = () => {
     if (sel.value === 'custom') { state.custom = true; state.model = 'custom'; state.cfg = Object.assign({}, state.cfg, { files: null }); }
-    else setModel(sel.value);
+    else {
+      // Settings made for the previous model must not leak into the next one (the KV format silently halved the
+      // MLA cache promised by the step text). Weight format, context, card and overhead are the reader's own.
+      setModel(sel.value);
+      Object.assign(state, pageDefaults);
+    }
     render();
   };
   el('fmt').onchange = () => { state.fmt = el('fmt').value; render(); };
@@ -440,7 +446,9 @@ function render(syncInputs = true) {
     : (m ? m.src + '.' : '') + (cfg.mla ? ' MLA: KV-голов и размера головы нет, кэш на токен — слои × (512 + 64) × байт.' : '');
 }
 
-buildControls(); setModel(state.model); applyQuery(); render();
+buildControls(); setModel(state.model); applyQuery();
+pageDefaults = { sessions: state.sessions, kv: state.kv, variant: state.variant };
+render();
 </script>
 </body>
 </html>
