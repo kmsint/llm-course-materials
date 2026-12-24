@@ -44,6 +44,24 @@
     .bars { gap:8px; }
     p.msg { min-height:7.4em; }
   }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  label.k { margin-bottom: 0; gap: 6px; }
+  label.k input { height: 36px; margin: 0; min-width: 0; }
+  .knobs { padding: 2px 8px; }
+  .sym { padding: 2px 0; }
+  .head input[type=range] { height: 36px; margin: 0; }
+  .head label.pick { min-height: 36px; }
+  .bars { margin-top: 0; font-size: 12px; line-height: 1.25; }
+  .tot { margin-top: 4px; font-size: 14px; }
+  p.msg { min-height: 5.4em; margin: 4px 0; font-size: 13px; }
+  }
 </style>
 </head>
 <body>
@@ -143,6 +161,15 @@ document.getElementById("reset").onclick = () => {
   show();
 };
 show();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.legend', 'Что значат метки'], ['p.note', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

@@ -35,6 +35,25 @@
     .ctl { grid-template-columns:1fr; gap:8px; }
     p.msg { min-height:10em; }
   }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .acts { gap: 4px; margin-bottom: 4px; }
+  .plots { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; }
+  .plot h2 { font-size: 12px; line-height: 1.2; min-height: 2.4em; margin-bottom: 2px; }
+  canvas { height: 154px; }
+  .ctl { gap: 0; margin-top: 2px; }
+  .ctl h3 { font-size: 13px; margin: 4px 0 0; }
+  label.k { margin-bottom: 0; }
+  label.k input { height: 36px; margin: 0; min-width: 0; }
+  .row { margin-top: 4px; }
+  p.msg { min-height: 7em; margin: 4px 0; font-size: 13px; }
+  }
 </style>
 </head>
 <body>
@@ -119,7 +138,9 @@ function axes(g, nx, ny) {
   ctx.strokeStyle = "#c9ccd4"; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(X(lo), Y(0)); ctx.lineTo(X(hi), Y(0)); ctx.moveTo(X(0), Y(lo)); ctx.lineTo(X(0), Y(hi)); ctx.stroke();
   ctx.fillStyle = "#6b6b70"; ctx.font = "13px system-ui, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("0", X(0), oy + S + 16); ctx.fillText("1", X(1), oy + S + 16); ctx.fillText(nx, X(hi) - 12, oy + S + 16);
+  ctx.fillText("0", X(0), oy + S + 16); ctx.fillText("1", X(1), oy + S + 16); 
+  // On a phone the plot is about 115 px wide: with the arrow the axis name runs into the "1".
+  if (S < 160) { ctx.textAlign = "right"; ctx.fillText(nx.replace(" →", ""), X(hi) + 6, oy + S + 16); } else ctx.fillText(nx, X(hi) - 12, oy + S + 16);
   ctx.textAlign = "right"; ctx.fillText("0", ox - 4, Y(0) + 4); ctx.fillText("1", ox - 4, Y(1) + 4); ctx.fillText(ny, ox - 4, Y(hi) + 10);
 }
 function line(g, a, b, c, color, dashed) {   // a·u + b·v + c = 0, clipped to the plot square
@@ -210,6 +231,15 @@ document.getElementById("solve").onclick = () => { const s = SOLS[act]; if (s) {
 ins.forEach(i => i.oninput = show);
 window.addEventListener("resize", draw);
 show();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.note', 'Что это за сеть']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

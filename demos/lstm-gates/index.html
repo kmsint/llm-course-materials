@@ -27,6 +27,24 @@
   label.chk { font-size:14px; color:var(--muted); display:flex; gap:6px; align-items:center; margin-top:2px; }
   .note { font-size:13px; color:var(--muted); margin:8px 0 0; min-height:3.9em; }
   @media (max-width:640px) { .readout { min-height:9.4em; } .note { min-height:6.6em; } }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  h3 { font-size: 13px; margin: 6px 0 2px; line-height: 1.25; }
+  .row { gap: 4px; }
+  .row button { font-size: 13px; padding: 2px 8px; }
+  .formula { font-size: 13px; margin-top: 4px; padding: 3px 8px; line-height: 1.5; }
+  .knob { height: 36px; font-size: 13px; }
+  .knob input { height: 36px; margin: 0; }
+  label.chk { min-height: 36px; font-size: 13px; }
+  .readout { min-height: 0; padding: 6px 8px; margin-top: 4px; font-size: 13px; }
+  .readout p { margin-bottom: 2px; }
+  }
 </style>
 </head>
 <body>
@@ -141,7 +159,7 @@ function drawGates() {
 
 const Y0 = -2, Y1 = 8;
 function drawTape(res) {
-  const svg = $("tape"), G = geom(svg), H = 190, T0 = 8, B0 = 6;
+  const svg = $("tape"), G = geom(svg), H = G.W < 340 ? 130 : 190, T0 = 8, B0 = 6;
   svg.setAttribute("viewBox", `0 0 ${G.W} ${H}`); svg.style.height = H + "px";
   const y = v => T0 + (Y1 - Math.max(Y0, Math.min(Y1, v))) / (Y1 - Y0) * (H - T0 - B0);
   const p = [`<rect x="${colX(G, sel)}" y="0" width="${G.cw}" height="${H}" fill="#eef3fd"/>`];
@@ -159,7 +177,7 @@ function drawTape(res) {
 }
 
 function drawBack() {
-  const svg = $("back"), G = geom(svg), H = 130, T0 = 14, B0 = 6;
+  const svg = $("back"), G = geom(svg), H = G.W < 340 ? 96 : 130, T0 = 14, B0 = 6;
   svg.setAttribute("viewBox", `0 0 ${G.W} ${H}`); svg.style.height = H + "px";
   const y = v => T0 + (1 - v) * (H - T0 - B0);
   const bs = backSignal(S.f);
@@ -213,6 +231,15 @@ slide("kf", "f"); slide("ki", "i"); slide("kg", "g"); slide("ko", "o");
 document.querySelectorAll("#presets button").forEach(b => b.onclick = () => { preset = b.dataset.p; S = PRESETS[preset](); render(); });
 window.addEventListener("resize", render);
 render();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.note', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

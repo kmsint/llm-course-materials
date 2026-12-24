@@ -29,6 +29,27 @@
   .dials { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
   @media (max-width: 640px) { .dials { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .dial { text-align: center; font-size: 12px; color: var(--muted); }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .panel { padding: 6px 8px; margin-bottom: 6px; }
+  .panel h2 { margin-bottom: 2px; }
+  .grid { gap: 2px; }
+  #plane { max-width: 190px; margin: 0 auto; }
+  .ctl { gap: 0 6px; margin-bottom: 0; font-size: 13px; }
+  .ctl input[type=range] { height: 36px; margin: 0; }
+  .speeds { gap: 4px; margin: 2px 0 4px; }
+  .speeds button { flex: 1; font-size: 13px; padding-left: 4px; padding-right: 4px; }
+  .readout { font-size: 13px; line-height: 1.35; }
+  .dials { gap: 2px; font-size: 12px; line-height: 1.2; }
+  .dials svg { max-width: 44px; margin: 0 auto; }
+  p.sub[style] { font-size: 12px; margin-top: 4px !important; }
+  }
 </style>
 </head>
 <body>
@@ -149,6 +170,15 @@ function drawDials() {
 }
 el('p').addEventListener('input', drawDials);
 draw(); drawDials();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub:not([style])', 'Что тут происходит']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

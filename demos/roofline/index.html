@@ -35,6 +35,30 @@
   .status.mem { border-color: var(--mem); background: #eef4ff; }
   .note { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
   @media (max-width: 600px) { .status { min-height: 7.4em; } }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .controls { gap: 2px; margin-bottom: 6px; }
+  .ctl label.t { font-size: 12px; margin-bottom: 1px; }
+  .ctl input[type=range] { height: 36px; margin: 0; display: block; }
+  .grid2 { gap: 4px; }
+  .panel { padding: 4px 6px; margin-bottom: 0; }
+  .panel h2 { font-size: 12px; margin-bottom: 0; letter-spacing: 0; }
+  svg text { font-size: 15px; }
+  .nums { gap: 4px; margin: 6px 0; }
+  .num { padding: 3px 6px; line-height: 1.25; font-size: 12px; }
+  .num b { font-size: 16px; }
+  .status { min-height: 0; padding: 4px 8px; font-size: 13px; }
+  .controls { grid-template-columns: minmax(0,1fr) minmax(0,1.25fr); gap: 2px 8px; }
+  .controls .ctl:nth-child(n+3) { grid-column: 1 / -1; }
+  .seg { gap: 4px; }
+  .seg button { padding-left: 8px; padding-right: 8px; font-size: 13px; }
+  }
 </style>
 </head>
 <body>
@@ -63,6 +87,8 @@
 <p class="note">Упрощения: кэш прошлых токенов не учтён (он появится в разделе 11, и из-за него «бесплатный» участок короче), накладные расходы и сеть не учтены. Скорости — паспортные плотные bf16 из урока 9.1; в fp8 и 4 битах уменьшаются только байты весов.</p>
 
 <script>
+const NARROW = matchMedia('(max-width: 480px)').matches;
+if (NARROW) for (const id of ['roof', 'time']) document.getElementById(id).setAttribute('viewBox', '0 0 400 190');
 /* ---- core (checked by a node script; no DOM here) ---- */
 const GPUS = {
   a100: { name: 'A100', tflops: 312, tbs: 2.0 },
@@ -107,7 +133,7 @@ function mk(W, H, m, x0, x1, y0, y1) {
 }
 function grid(sc, W, H, m, xt, yt, xl, yl, yfmt) {
   let s = '';
-  xt.forEach(v => { const x = sc.lx(v); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="#e6eaf0"/><text x="${x}" y="${H - m.b + 13}" text-anchor="middle">${fmtNum(v, 0)}</text>`; });
+  xt.forEach(v => { const x = sc.lx(v); s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="#e6eaf0"/><text x="${x}" y="${H - m.b + 13}" text-anchor="${x > W - 16 ? 'end' : 'middle'}">${fmtNum(v, 0)}</text>`; });
   yt.forEach(v => { const y = sc.ly(v); s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="#e6eaf0"/><text x="${m.l - 4}" y="${y + 4}" text-anchor="end">${yfmt(v)}</text>`; });
   s += `<text x="${(m.l + W - m.r) / 2}" y="${H - 4}" text-anchor="middle">${xl}</text>`;
   s += `<text x="10" y="${(m.t + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 10 ${(m.t + H - m.b) / 2})">${yl}</text>`;
@@ -116,7 +142,7 @@ function grid(sc, W, H, m, xt, yt, xl, yl, yfmt) {
 const pts = (a, f) => a.map(([x, y], i) => (i ? 'L' : 'M') + f(x, y)).join(' ');
 
 function drawRoof(g, bytes, B) {
-  const W = 400, H = 260, m = { l: 44, r: 12, t: 12, b: 38 };
+  const W = 400, H = NARROW ? 190 : 260, m = { l: 44, r: 12, t: 12, b: 38 };
   const sc = mk(W, H, m, 0.6, 5000, 1, 2000);
   let s = grid(sc, W, H, m, [1, 4, 16, 64, 256, 1024, 4096], [1, 10, 100, 1000], 'операций на байт (интенсивность)', 'терафлопс', v => v);
   const Ib = gpuIntensity(g);
@@ -129,7 +155,7 @@ function drawRoof(g, bytes, B) {
   el('roof').innerHTML = s;
 }
 function drawTime(g, N, bytes, B) {
-  const W = 400, H = 260, m = { l: 52, r: 12, t: 12, b: 38 };
+  const W = 400, H = NARROW ? 190 : 260, m = { l: 52, r: 12, t: 12, b: 38 };
   const lo = Math.min(memTime(g, N, bytes), compTime(g, N, 1)) , hi = compTime(g, N, 1024);
   const y0 = Math.pow(10, Math.floor(Math.log10(lo * 1000) - 0.01)), y1 = Math.pow(10, Math.ceil(Math.log10(hi * 1000) + 0.01));
   const sc = mk(W, H, m, 1, 1024, y0, y1);
@@ -164,6 +190,15 @@ function render() {
 }
 ['n', 'b'].forEach(i => el(i).addEventListener('input', render));
 render();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub', 'Что тут происходит'], ['p.note', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

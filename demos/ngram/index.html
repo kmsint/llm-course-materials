@@ -33,6 +33,17 @@
     .stat b { font-size:18px; }
     .stat span { font-size:11px; line-height:1.25; display:block; }
   }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .stat span { font-size: 12px; }
+  input[type=range] { height: 36px; margin: 0; }
+  }
 </style>
 </head>
 <body>
@@ -143,7 +154,10 @@ function render() {
   document.getElementById("out").innerHTML = html;
   const { m, single } = build(n);
   const fmt = x => x.toLocaleString("ru-RU");
-  document.getElementById("ctx").textContent = n === 1 ? "1" : fmt(m.size);
+  // Two significant digits only: the exact count for n = 4 is the answer of the quiz that follows in the course
+  // (lesson 2.3). The integer percentage next to it does not let one recover it.
+  const rough = x => x < 100 ? fmt(x) : "≈ " + (x < 1000 ? x : x / 1000).toLocaleString("ru-RU", { maximumSignificantDigits: 2 }) + (x < 1000 ? "" : " тыс.");
+  document.getElementById("ctx").textContent = n === 1 ? "1" : rough(m.size);
   document.getElementById("single").textContent = Math.round(100 * single / m.size) + "%";
   document.getElementById("copied").textContent = Math.round(100 * mask.filter(Boolean).length / g.length) + "%";
 }

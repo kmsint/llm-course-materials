@@ -114,6 +114,39 @@
   @media (prefers-reduced-motion: reduce) {
     .tok, .prob .fill { transition: none; }
   }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .legend { gap: 2px 8px; font-size: 12px; margin-bottom: 4px; }
+  .stage { gap: 16px; }
+  .panel { padding: 6px 8px; }
+  .panel h2 { margin-bottom: 4px; }
+  .tokens { min-height: 28px; }
+  .tok { font-size: 14px; padding: 1px 5px; }
+  .model { padding: 4px 8px; }
+  .probs { gap: 2px; }
+  .prob { font-size: 13px; }
+  .status { margin: 6px 0; padding: 4px 8px; font-size: 13px; }
+  .controls { gap: 6px; margin-bottom: 6px; }
+  .controls button { font-size: 13px; padding-left: 8px; padding-right: 8px; }
+  .speed input { height: 36px; margin: 0; }
+  h2#h-hist { font-size: 13px !important; margin-bottom: 2px !important; }
+  .history-wrap { height: 112px; }
+  table.history { font-size: 12px; }
+  .history th { white-space: normal; padding: 2px 4px; line-height: 1.2; }
+  .history td { padding: 2px 4px; }
+  .total { margin-top: 4px; font-size: 13px; }
+  .tok { font-size: 13px; }
+  .history .tok { font-size: 12px; }
+  .speed input { width: 90px; }
+  .speed { font-size: 13px; gap: 6px; }
+  .controls button { min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -425,6 +458,15 @@
   reset();
   reserveLayout();
 })();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub', 'Что тут происходит'], ['p.note', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

@@ -30,6 +30,26 @@
   .status { padding: 8px 12px; border-left: 4px solid var(--accent); background: #fff6ec; border-radius: 0 8px 8px 0; min-height: 6.6em; font-size: 14px; }
   .note { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
   .note a { color: var(--curve); }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .row { margin-bottom: 4px; gap: 2px 6px; }
+  .sl { flex-basis: 100%; gap: 6px; font-size: 13px; }
+  .sl b { min-width: 7.6em; margin-left: auto; }
+  .sl input { flex: 0 0 110px; height: 36px; margin: 0; }
+  .grp { gap: 4px; }
+  .grp > span { font-size: 12px; width: 100%; }
+  .grp button { font-size: 13px; padding-left: 8px; padding-right: 8px; }
+  .panel { padding: 4px 6px; }
+  .metrics { gap: 0 8px; margin: 6px 0; font-size: 12px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .status { min-height: 0; padding: 4px 8px; font-size: 13px; }
+  svg#chart { height: 195px !important; }
+  }
 </style>
 </head>
 <body>
@@ -110,7 +130,7 @@
   }
 
   function render() {
-    W = $("chart").parentNode.clientWidth - 24 || 640; H = W < 500 ? 270 : 290;
+    W = $("chart").parentNode.clientWidth - 24 || 640; H = W < 340 ? 195 : W < 500 ? 270 : 290;
     $("chart").setAttribute("viewBox", `0 0 ${W} ${H}`);
     const { f, C, No, N, D } = state();
     const Lo = loss(f, No, tokensFor(C, No)), Lc = loss(f, N, D);
@@ -180,6 +200,15 @@
   window.__core = { FITS, loss, tokensFor, optN };
   render();
 })();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub', 'Что тут происходит'], ['p.note', 'Откуда кривая']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>

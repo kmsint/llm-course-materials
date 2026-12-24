@@ -41,6 +41,34 @@
   .ratio { margin-top: 8px; font-size: 14px; min-height: 2.9em; }
   .note { font-size: 13px; color: var(--muted); }
   @media (max-width: 480px) { .dims { grid-template-columns: minmax(0, 1fr); } .res b { font-size: 17px; } }
+  /* Phone: the whole demo must fit the iframe height given in the course step at 343 px. */
+  @media (max-width: 480px) {
+    body { padding: 8px; font-size: 14px; line-height: 1.35; }
+    h1 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; }
+    button, select { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+    details.m-more { margin: 4px 0; }
+    details.m-more > summary { line-height: 36px; font-size: 13px; color: #5d6878; cursor: pointer; }
+    details.m-more > * { margin-top: 0; min-height: 0; }
+  .panel { padding: 6px 8px; margin-bottom: 6px; }
+  .panel h2 { margin-bottom: 4px; letter-spacing: 0; }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
+  .modes button { font-size: 12px; padding: 2px 4px; line-height: 1.2; }
+  .ctl label { font-size: 13px; }
+  .ctl input[type=range] { height: 36px; margin: 0; display: block; }
+  .imgs { gap: 6px; margin: 4px 0; }
+  .imgs figcaption { line-height: 1.2; min-height: 2.4em; margin-top: 1px; }
+  .metrics { gap: 0 12px; font-size: 13px; min-height: 0; }
+  #sv { height: 64px; margin-top: 2px; }
+  .lbl { font-size: 12px; }
+  .status { margin-top: 4px; padding: 4px 8px; font-size: 13px; min-height: 0; }
+  .dims { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 4px 0; }
+  .dims label { font-size: 12px; }
+  .dims input { min-height: 36px; padding: 2px 6px; }
+  .res { gap: 4px; }
+  .res div { padding: 4px 6px; }
+  .res b { font-size: 15px; }
+  .ratio { margin-top: 4px; font-size: 13px; min-height: 0; }
+  }
 </style>
 </head>
 <body>
@@ -218,7 +246,7 @@ function makeMatrix(kind, seed) {
     $("m-en").textContent = pct(en);
     $("m-store").textContent = fmt(store);
     $("status").textContent = NOTE[kind] + (store >= fullParams(N, N) ? " При r ≥ 24 хранить два маленьких множителя уже не выгоднее, чем саму матрицу: r · 96 ≥ 2 304." : "");
-    const svEl = $("sv"), W = Math.max(280, svEl.clientWidth), H = 96, bw = W / N, tot = F.S.reduce((s, x) => s + x * x, 0);
+    const svEl = $("sv"), W = Math.max(280, svEl.clientWidth), H = W < 340 ? 64 : 96, bw = W / N, tot = F.S.reduce((s, x) => s + x * x, 0);
     const mx = Math.max(...Array.from(F.S, x => x * x / tot));
     let s = "";
     for (let k = 0; k < N; k++) {
@@ -256,6 +284,15 @@ function makeMatrix(kind, seed) {
   window.__lora = { kind: k => { kind = k; rebuild(); }, svdS: () => Array.from(F.S), counter };
   rebuild(); counter();
 })();
+</script>
+<script>
+// Phone: secondary explanations start collapsed so that the controls fit the iframe.
+if (matchMedia('(max-width: 480px)').matches) for (const [sel, title] of [['p.sub', 'Что тут происходит'], ['.legend', 'Что за столбики'], ['p.note', 'Что тут упрощено']]) {
+  for (const el of document.querySelectorAll(sel)) {
+    const d = document.createElement('details'), s = document.createElement('summary');
+    d.className = 'm-more'; s.textContent = title; el.before(d); d.append(s, el);
+  }
+}
 </script>
 </body>
 </html>
