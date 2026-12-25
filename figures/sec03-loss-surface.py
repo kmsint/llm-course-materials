@@ -1,9 +1,9 @@
-"""Figure for course step 3.2.5 «Много ручек: градиент».
+"""Figure for course step 3.2.5 «Много параметров: градиент».
 
 Usage: python figures/sec03-loss-surface.py OUT_DIR
-Writes 05-gradient.surface.png: a toy loss of two knobs, f(w1, w2) = (w1 − 3)² + 2(w2 − 1)²,
-as a 3D surface and, below it, as a top-down contour map (stacked for phones). It extends the step's one-knob parabola
-f(w) = (w − 3)² to two knobs; the minimum is at (3, 1). Student-facing labels are Russian.
+Writes 05-gradient.surface.png: a toy loss of two parameters, f(w1, w2) = (w1 − 3)² + 2(w2 − 1)²,
+as a 3D surface and, below it, as a top-down contour map (stacked for phones). It extends the step's one-parameter parabola
+f(w) = (w − 3)² to two parameters; the minimum is at (3, 1). Student-facing labels are Russian.
 """
 import sys
 from pathlib import Path
@@ -54,7 +54,7 @@ def surface():
     ax2.plot([3], [1], "o", color=ORANGE, ms=8)
     ax2.annotate("дно", (3, 1), xytext=(3.4, 1.5), color="white", fontsize=12)
     ax2.plot([5.5], [3], "o", color="white", ms=7, mec="#333333")
-    ax2.annotate("одно положение\nдвух ручек", (5.5, 3), xytext=(4.9, 2.55), color="white", fontsize=12.5,
+    ax2.annotate("одна пара\nпараметров", (5.5, 3), xytext=(4.9, 2.55), color="white", fontsize=12.5,
                  ha="right", va="center", arrowprops=dict(arrowstyle="-", color="white", lw=1))
     ax2.set_xlabel("$w_1$")
     ax2.set_ylabel("$w_2$")

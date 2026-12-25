@@ -87,9 +87,9 @@ def neuron():
     # captions
     cap = dict(ha="center", va="center", fontsize=11.5, color=GREY)
     ax.text(0.5, 4.0, "входы", **cap)
-    ax.text(2.1, 3.95, "веса — ручки", **cap)
+    ax.text(2.45, 3.95, "веса — параметры", **cap)
     ax.text(sx, 2.95, "сумма\nплюс смещение", **cap)
-    ax.text(sx, -1.05, "смещение — тоже ручка", **cap)
+    ax.text(sx, -1.05, "смещение — тоже параметр", **cap)
     ax.text(fx, 2.85, "функция\nактивации", **cap)
     ax.text(10.75, 2.2, "выход", **cap)
     ax.text(5.6, -0.25, "$z = w_1x_1 + w_2x_2 + \\dots + w_nx_n + b$", ha="left", va="center", fontsize=13, color=INK)

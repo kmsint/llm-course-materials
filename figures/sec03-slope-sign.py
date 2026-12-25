@@ -1,9 +1,9 @@
-"""Figure for course step 3.2.2 «Знак наклона: куда крутить ручку».
+"""Figure for course step 3.2.2 «Знак наклона: куда сдвигать параметр».
 
 Usage: python figures/sec03-slope-sign.py OUT_DIR
 Writes 02-slope-sign.slope-sign.png: three panels, stacked for phones, on the same arbitrary curve (deliberately not the
-step's parabola) — positive, negative and zero slope. Each shows the knob moving right (w → w + h),
-what the loss does, the tangent, and which way to turn the knob. Student-facing labels are Russian.
+step's parabola) — positive, negative and zero slope. Each shows the parameter moving right (w → w + h),
+what the loss does, the tangent, and which way to move it. Student-facing labels are Russian.
 """
 import math
 import sys
@@ -64,10 +64,10 @@ def panel(ax, w0, title, subtitle):
         go_left = s > 0
         ax.annotate("", xy=(w0 + (-1.1 if go_left else 1.1), 1.05), xytext=(w0, 1.05),
                     arrowprops=dict(arrowstyle="-|>", color=GREEN, lw=2.6, mutation_scale=16))
-        ax.text(w0 + (-0.55 if go_left else 0.55), 0.8, "крутим влево" if go_left else "крутим вправо",
+        ax.text(w0 + (-0.55 if go_left else 0.55), 0.8, "идём влево" if go_left else "идём вправо",
                 ha="center", va="top", fontsize=13, color=GREEN)
     else:
-        ax.text(w0, 0.8, "крутить некуда", ha="center", va="top", fontsize=13, color=GREEN)
+        ax.text(w0, 0.8, "идти некуда", ha="center", va="top", fontsize=13, color=GREEN)
     ax.plot([w0], [y0], "o", color=RED, ms=8, zorder=5)
 
     ax.set_title(f"{title}\n{subtitle}", fontsize=14.5)
@@ -75,7 +75,7 @@ def panel(ax, w0, title, subtitle):
     ax.set_ylim(0.3, 5.1)
     ax.set_xticks([])
     ax.set_yticks([])
-    ax.set_xlabel("ручка $w$ →")
+    ax.set_xlabel("параметр $w$ →")
     ax.set_ylabel("потери")
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
