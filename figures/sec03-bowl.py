@@ -1,4 +1,4 @@
-"""Figure for course step 3.2.2 «Знак наклона: куда крутить ручку», the collapsed note on why the
+"""Figure for course step 3.2.2 «Знак наклона: куда сдвигать параметр», the collapsed note on why the
 toy loss is a parabola.
 
 Usage: python figures/sec03-bowl.py OUT_DIR
@@ -71,7 +71,7 @@ for side in ("top", "right", "bottom", "left"):
 for ax in (left, right):
     ax.set_xticks([])
     ax.set_yticks([])
-    ax.set_xlabel("ручка $w$ →")
+    ax.set_xlabel("параметр $w$ →")
     ax.set_ylabel("потери")
 for side in ("top", "right"):
     left.spines[side].set_visible(False)
