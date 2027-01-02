@@ -62,7 +62,7 @@ def softmax(x, axis=-1):
 
 # --- 3.2 RNN unrolled over «дядя» -------------------------------------------------------------
 def rnn_unrolled():
-    fig, ax = canvas(10, 3.6, (-0.6, 10.4), (-0.4, 3.6))
+    fig, ax = canvas(10, 4.9, (-0.6, 10.4), (-0.4, 4.9))
     inputs, targets = ["д", "я", "д", "я"], ["я", "д", "я", "␣"]
     xs = [1.8, 4.1, 6.4, 8.7]
     ax.text(-0.3, 1.6, "$h_0$\n(нули)", ha="center", va="center", fontsize=12)
@@ -70,14 +70,17 @@ def rnn_unrolled():
         box(ax, x, 1.6, 1.4, 0.9, "блок\n$W_x, W_h, b$", LIGHT["blue"], fs=11)
         ax.text(x, 0.1, f"«{inputs[i]}»", ha="center", va="center", fontsize=14)
         arrow(ax, x, 0.35, x, 1.13)
-        ax.text(x, 3.15, f"«{targets[i]}»?", ha="center", va="center", fontsize=14, color=ORANGE)
-        arrow(ax, x, 2.07, x, 2.85, color=ORANGE)
+        arrow(ax, x, 2.07, x, 2.68, color=ORANGE)
+        ax.text(x + 0.12, 2.36, f"$h_{i + 1}$", ha="left", va="center", fontsize=12, color=BLUE)
+        box(ax, x, 3.1, 1.7, 0.8, "выходной слой\n$W_y, b_y$ + softmax", LIGHT["orange"], ec=ORANGE, fs=9.5)
+        arrow(ax, x, 3.52, x, 4.2, color=ORANGE)
+        ax.text(x, 4.5, f"«{targets[i]}»?", ha="center", va="center", fontsize=14, color=ORANGE)
         prev = xs[i - 1] + 0.72 if i else 0.15
         arrow(ax, prev, 1.6, x - 0.72, 1.6, color=BLUE, lw=2.2)
         ax.text((prev + x - 0.72) / 2, 1.82, f"$h_{i}$", ha="center", fontsize=12, color=BLUE)
     arrow(ax, xs[-1] + 0.72, 1.6, 10.2, 1.6, color=BLUE, lw=2.2)
     ax.text(10.0, 1.82, "$h_4$", ha="center", fontsize=12, color=BLUE)
-    ax.text(5.25, -0.35, "одни и те же веса в каждой копии блока", ha="center", fontsize=11, color=GREY)
+    ax.text(5.25, -0.35, "одни и те же веса в каждой копии блока и в каждой копии выходного слоя", ha="center", fontsize=11, color=GREY)
     save(fig, "03-02-unrolling.rnn-unrolled.png")
 
 
